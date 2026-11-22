@@ -65,6 +65,10 @@
           "type": "string",
           "description": "Prior martial arts experience"
         },
+        "preferredDay": {
+          "type": "string",
+          "description": "Preferred training day and time"
+        },
         "message": {
           "type": "string",
           "description": "Optional comment or question"
@@ -137,6 +141,99 @@
         }
       },
       "required": ["name", "birthDate", "phone", "email", "rank", "semester", "hasPaidFee", "status"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator account linked to Firebase Authentication UID",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified administrator email address"
+        },
+        "name": {
+          "type": "string",
+          "description": "Full display name of the administrator"
+        },
+        "role": {
+          "type": "string",
+          "description": "Club role (e.g. Klubbleder, Kasserer, Instruktør)"
+        },
+        "provider": {
+          "type": "string",
+          "description": "Auth provider ID (password or google.com)"
+        },
+        "inviteId": {
+          "type": "string",
+          "description": "Reference ID of the AdminInvite redeemed by this user"
+        },
+        "addedBy": {
+          "type": "string",
+          "description": "Email or UID of the admin who invited this user"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp of admin registration"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "description": "ISO timestamp of last sign in"
+        }
+      },
+      "required": ["uid", "email", "name", "role", "createdAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Pre-authorized email invitation for onboarding a new club administrator",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Invite document ID"
+        },
+        "email": {
+          "type": "string",
+          "description": "Lowercase email address allowed to register as admin"
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the invited administrator"
+        },
+        "role": {
+          "type": "string",
+          "description": "Assigned club role"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active"],
+          "description": "Invitation status"
+        },
+        "invitedByUid": {
+          "type": "string",
+          "description": "UID of the inviting admin"
+        },
+        "invitedByEmail": {
+          "type": "string",
+          "description": "Email of the inviting admin"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when invite was created"
+        },
+        "claimedByUid": {
+          "type": "string",
+          "description": "UID of the user who redeemed the invite"
+        },
+        "activatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when invite was activated"
+        }
+      },
+      "required": ["email", "name", "role", "status", "invitedByUid", "invitedByEmail", "createdAt"]
     }
   },
   "firestore": {
@@ -157,6 +254,18 @@
         "$ref": "#/entities/Member"
       },
       "description": "Closed private member registry for admin with semester archiving"
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Authorized club administrators keyed by Firebase Auth UID"
+    },
+    "/adminInvites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/AdminInvite"
+      },
+      "description": "Pending and activated admin onboarding invitations keyed by invite ID"
     }
   }
 }

@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // Security helper primitives
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -24,13 +24,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
     function isBootstrappedAdmin() {
-      return isSignedIn() && request.auth.token.email == 'eivind1966@gmail.com';
+      return isVerifiedEmail() && request.auth.token.email == 'eivind1966@gmail.com';
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        isBootstrappedAdmin() || 
+      return isVerifiedEmail() && (
+        isBootstrappedAdmin() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -38,27 +44,38 @@ service cloud.firestore {
     // Validation for Trial Bookings
     function isValidTrialBooking(data) {
       return data.keys().hasAll(['name', 'email', 'phone', 'ageGroup', 'createdAt', 'status'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'ageGroup', 'experience', 'preferredDay', 'message', 'createdAt', 'status', 'updatedAt'])
         && data.name is string && data.name.size() > 0 && data.name.size() <= 120
         && data.email is string && data.email.size() <= 120
         && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 50
-        && data.ageGroup is string && data.ageGroup.size() <= 50
-        && data.status in ['pending', 'confirmed', 'completed'];
+        && data.ageGroup is string && data.ageGroup.size() <= 80
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.status in ['pending', 'confirmed', 'completed']
+        && (!('experience' in data) || (data.experience is string && data.experience.size() <= 200))
+        && (!('preferredDay' in data) || (data.preferredDay is string && data.preferredDay.size() <= 120))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 1000))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
     }
 
     // Validation for Club Data
     function isValidClubData(data) {
       return data.keys().hasAll(['clubConfig', 'siteContent', 'instructors', 'summerCamp', 'classes', 'mediaLibrary'])
+        && data.keys().hasOnly(['clubConfig', 'siteContent', 'instructors', 'summerCamp', 'classes', 'mediaLibrary', 'updatedAt', 'updatedBy'])
         && data.clubConfig is map
         && data.siteContent is map
-        && data.instructors is list
+        && data.instructors is list && data.instructors.size() <= 50
         && data.summerCamp is map
-        && data.classes is list
-        && data.mediaLibrary is list;
+        && data.classes is list && data.classes.size() <= 50
+        && data.mediaLibrary is list && data.mediaLibrary.size() <= 200
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 150));
     }
 
     // Validation for Closed Member Registry
     function isValidMember(data) {
       return data.keys().hasAll(['name', 'birthDate', 'phone', 'email', 'rank', 'semester', 'hasPaidFee', 'status'])
+        && data.keys().hasOnly(['id', 'name', 'birthDate', 'phone', 'email', 'rank', 'semester', 'hasPaidFee', 'paidDate', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && (!('id' in data) || (data.id is string && data.id.size() <= 128))
         && data.name is string && data.name.size() > 0 && data.name.size() <= 120
         && data.birthDate is string && data.birthDate.size() <= 40
         && data.phone is string && data.phone.size() <= 50
@@ -66,32 +83,109 @@ service cloud.firestore {
         && data.rank is string && data.rank.size() <= 80
         && data.semester is string && data.semester.size() <= 80
         && data.hasPaidFee is bool
-        && data.status in ['aktiv', 'inaktiv', 'pause'];
+        && data.status in ['aktiv', 'inaktiv', 'pause']
+        && (!('paidDate' in data) || (data.paidDate is string && data.paidDate.size() <= 40))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
     }
 
-    // 1. Club Data: Public can read. Create and update validated against structural schema.
+    // Validation for Admin Invites
+    function isValidAdminInvite(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'status', 'invitedByUid', 'invitedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['id', 'email', 'name', 'role', 'status', 'invitedByUid', 'invitedByEmail', 'createdAt', 'claimedByUid', 'activatedAt'])
+        && (!('id' in data) || (data.id is string && data.id.size() <= 128))
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 150
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.role is string && data.role.size() > 0 && data.role.size() <= 100
+        && data.status in ['pending', 'active']
+        && data.invitedByUid is string && data.invitedByUid.size() <= 128
+        && data.invitedByEmail is string && data.invitedByEmail.size() <= 150
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && (!('claimedByUid' in data) || (data.claimedByUid is string && data.claimedByUid.size() <= 128))
+        && (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 60));
+    }
+
+    // Validation for Active Admin Users
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'role', 'provider', 'inviteId', 'addedBy', 'createdAt', 'lastLoginAt'])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 150
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.role is string && data.role.size() > 0 && data.role.size() <= 100
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 60))
+        && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
+        && (!('addedBy' in data) || (data.addedBy is string && data.addedBy.size() <= 150))
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 60));
+    }
+
+    // 1. Club Data: Public can read single document /clubData/main. Only verified admins can write.
     match /clubData/{documentId} {
-      allow read: if isValidId(documentId);
-      allow create, update: if isValidId(documentId) && isValidClubData(incoming());
+      allow get: if isValidId(documentId);
+      allow list: if false;
+      allow create, update: if isValidId(documentId) && isAdmin() && isValidClubData(incoming());
       allow delete: if isValidId(documentId) && isAdmin();
     }
 
-    // 2. Trial Bookings: Any visitor can create a booking request, read/manage allowed for admin
+    // 2. Trial Bookings: Any visitor can create a pending request. Only verified admins can read/manage.
     match /trialBookings/{bookingId} {
-      allow create: if isValidId(bookingId) && isValidTrialBooking(incoming());
-      allow read, update, delete: if isValidId(bookingId);
+      allow create: if isValidId(bookingId) && isValidTrialBooking(incoming()) && incoming().status == 'pending';
+      allow get: if isValidId(bookingId) && isAdmin();
+      allow list: if isAdmin();
+      allow update: if isValidId(bookingId) && isAdmin() && isValidTrialBooking(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(bookingId) && isAdmin();
     }
 
-    // 3. Closed Member Registry for Admin
+    // 3. Closed Member Registry: Strictly restricted to verified admins.
     match /members/{memberId} {
-      allow read, delete: if isValidId(memberId);
-      allow create, update: if isValidId(memberId) && isValidMember(incoming());
+      allow get: if isValidId(memberId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(memberId) && isAdmin() && isValidMember(incoming());
+      allow delete: if isValidId(memberId) && isAdmin();
     }
 
-    // 4. Admin registry
+    // 4. Admin Invitations: Admins can manage all invites. Invited user with verified email can read and claim their own pending invite.
+    match /adminInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email));
+      allow list: if isVerifiedEmail() && (resource.data.email == request.auth.token.email || isAdmin());
+      allow create: if isValidId(inviteId) && isAdmin() && isValidAdminInvite(incoming()) && incoming().status == 'pending' && incoming().invitedByUid == request.auth.uid;
+      allow update: if isValidId(inviteId) && isValidAdminInvite(incoming()) && (
+        isAdmin() ||
+        (
+          isVerifiedEmail()
+          && existing().email == request.auth.token.email
+          && existing().status == 'pending'
+          && incoming().status == 'active'
+          && incoming().email == existing().email
+          && incoming().claimedByUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'activatedAt'])
+        )
+      );
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+
+    // 5. Active Admin Registry: Admins can list/manage. A verified invited user can claim their own UID document referencing a valid pending invite.
     match /admins/{adminId} {
-      allow read: if isSignedIn();
-      allow write: if isBootstrappedAdmin() && isValidId(adminId);
+      allow get: if isValidId(adminId) && (isAdmin() || (isSignedIn() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isValidAdminUser(incoming()) && incoming().uid == adminId && (
+        isAdmin() ||
+        (
+          isVerifiedEmail()
+          && request.auth.uid == adminId
+          && incoming().email == request.auth.token.email
+          && incoming().keys().hasAll(['inviteId'])
+          && isValidId(incoming().inviteId)
+          && exists(/databases/$(database)/documents/adminInvites/$(incoming().inviteId))
+          && get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.email == request.auth.token.email
+          && get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.status == 'pending'
+          && getAfter(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.status == 'active'
+        )
+      );
+      allow update: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == existing().uid;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid && existing().email != 'eivind1966@gmail.com';
     }
   }
 }

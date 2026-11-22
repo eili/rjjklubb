@@ -187,5 +187,27 @@ export interface TrialBooking {
   status: 'pending' | 'confirmed' | 'completed';
 }
 
+export interface AdminUser {
+  uid: string;
+  email: string;
+  name: string;
+  role: string;
+  provider?: string;
+  inviteId?: string;
+  addedBy?: string;
+  createdAt: string;
+  lastLoginAt?: string;
+}
 
-
+export interface AdminInvite {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  status: 'pending' | 'active';
+  invitedByUid: string;
+  invitedByEmail: string;
+  createdAt: string;
+  claimedByUid?: string;
+  activatedAt?: string;
+}

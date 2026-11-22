@@ -22,6 +22,7 @@ interface NavbarProps {
   clubConfig: ClubConfig;
   onOpenAdmin: () => void;
   onOpenTrial: () => void;
+  isAdmin?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -30,6 +31,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   clubConfig,
   onOpenAdmin,
   onOpenTrial,
+  isAdmin = false,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -78,10 +80,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={onOpenAdmin}
               className="text-stone-400 hover:text-stone-200 transition-colors flex items-center gap-1.5 text-[11px] cursor-pointer"
-              title="Klubbadministrasjon (sikret med 2-faktor MFA)"
+              title="Klubbadministrasjon (Firebase-innlogging)"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-              <span>Admin (2FA)</span>
+              <ShieldCheck className={`w-3.5 h-3.5 ${isAdmin ? 'text-emerald-400' : 'text-amber-500'}`} />
+              <span>{isAdmin ? 'Admin (Innlogget)' : 'Admin'}</span>
             </button>
           </div>
         </div>
@@ -241,10 +243,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onOpenAdmin();
                 }}
                 className="py-2.5 px-3 bg-stone-800 text-stone-200 text-xs rounded-xl flex items-center justify-center gap-1.5 border border-stone-700 cursor-pointer"
-                title="Klubbadministrasjon (sikret med 2FA)"
+                title="Klubbadministrasjon (Firebase-innlogging)"
               >
-                <ShieldCheck className="w-4 h-4 text-amber-400" />
-                <span>Admin (2FA)</span>
+                <ShieldCheck className={`w-4 h-4 ${isAdmin ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <span>{isAdmin ? 'Admin (Innlogget)' : 'Admin'}</span>
               </button>
             </div>
           </div>

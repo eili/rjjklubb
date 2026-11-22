@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { PageTab, ClubConfig, Instructor, SummerCampInfo, TrainingClass, VippsProduct, AdminMFAConfig, SiteContent, MediaItem, Member } from './types';
+import React, { useState, useEffect, useRef } from 'react';
+import { PageTab, ClubConfig, Instructor, SummerCampInfo, TrainingClass, VippsProduct, SiteContent, MediaItem } from './types';
 import clubLogo from './assets/rjjk-logo.png';
 import { 
   initialClubConfig, 
@@ -12,10 +12,8 @@ import {
   initialClasses, 
   initialSummerCamp, 
   initialVippsProducts,
-  initialMFAConfig,
   initialSiteContent,
   initialMediaLibrary,
-  initialMembers
 } from './data/initialData';
 
 import { Navbar } from './components/Navbar';
@@ -39,6 +37,7 @@ import {
   saveClubDataToFirestore,
   FullClubData
 } from './lib/firebase';
+import { useAuth } from './hooks/useAuth';
 import { useMembers } from './hooks/useMembers';
 import { useTrialBookings } from './hooks/useTrialBookings';
 
@@ -188,16 +187,6 @@ export default function App() {
     }
   });
 
-  // MFA & Auth states
-  const [mfaConfig, setMfaConfig] = useState<AdminMFAConfig>(() => {
-    try {
-      const saved = localStorage.getItem('risor_jujutsu_mfa_config');
-      return saved ? JSON.parse(saved) : initialMFAConfig;
-    } catch {
-      return initialMFAConfig;
-    }
-  });
-
   const [siteContent, setSiteContent] = useState<SiteContent>(() => {
     try {
       const saved = localStorage.getItem('risor_jujutsu_site_content');
@@ -216,7 +205,24 @@ export default function App() {
     }
   });
 
-  // Members hook & Trial inquiries hook
+  // Centralized Firebase Auth & admin status
+  const {
+    user,
+    authLoading,
+    isAdmin,
+    adminRole,
+    needsEmailVerification,
+    notInvited,
+    refreshVerification,
+    logout,
+  } = useAuth();
+
+  const isAdminRef = useRef(isAdmin);
+  useEffect(() => {
+    isAdminRef.current = isAdmin;
+  }, [isAdmin]);
+
+  // Members hook & Trial inquiries hook (only active when signed in as verified admin)
   const {
     members,
     addMember,
@@ -224,15 +230,14 @@ export default function App() {
     deleteMember,
     toggleFee,
     resetMembers,
-  } = useMembers();
+  } = useMembers(isAdmin);
 
   const {
     trialBookings,
     updateStatus: updateTrialStatus,
     deleteBooking: deleteTrialBooking,
-  } = useTrialBookings();
+  } = useTrialBookings(isAdmin);
 
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
 
   // Modal states
@@ -246,23 +251,24 @@ export default function App() {
 
     const unsubscribe = subscribeToClubData((cloudData) => {
       let needsCloudMigration = false;
-      const migratedPayload: Partial<FullClubData> = {};
+      let nextClubConfig = cloudData.clubConfig || initialClubConfig;
+      let nextSiteContent = cloudData.siteContent || initialSiteContent;
+      let nextInstructors = cloudData.instructors || initialInstructors;
+      const nextSummerCamp = cloudData.summerCamp || initialSummerCamp;
+      let nextClasses = cloudData.classes || initialClasses;
+      let nextMediaLibrary = cloudData.mediaLibrary || initialMediaLibrary;
 
       if (cloudData.clubConfig) {
         const res = migrateLegacyClubConfig(cloudData.clubConfig);
+        nextClubConfig = res.data;
         setClubConfig(res.data);
-        if (res.changed) {
-          needsCloudMigration = true;
-          migratedPayload.clubConfig = res.data;
-        }
+        if (res.changed) needsCloudMigration = true;
       }
       if (cloudData.siteContent) {
         const res = migrateLegacySiteContent(cloudData.siteContent);
+        nextSiteContent = res.data;
         setSiteContent(res.data);
-        if (res.changed) {
-          needsCloudMigration = true;
-          migratedPayload.siteContent = res.data;
-        }
+        if (res.changed) needsCloudMigration = true;
       }
       if (cloudData.instructors) {
         const mapped = cloudData.instructors.map((inst) =>
@@ -270,28 +276,34 @@ export default function App() {
             ? { ...inst, email: initialInstructors[1].email, phone: initialInstructors[1].phone, rank: '4. dan' }
             : inst
         );
+        nextInstructors = mapped;
         setInstructors(mapped);
       }
       if (cloudData.summerCamp) setSummerCamp(cloudData.summerCamp);
       if (cloudData.classes) {
         const res = migrateLegacyClasses(cloudData.classes);
+        nextClasses = res.data;
         setClasses(res.data);
-        if (res.changed) {
-          needsCloudMigration = true;
-          migratedPayload.classes = res.data;
-        }
+        if (res.changed) needsCloudMigration = true;
       }
       if (cloudData.mediaLibrary) {
         const res = migrateLegacyMediaLibrary(cloudData.mediaLibrary);
+        nextMediaLibrary = res.data;
         setMediaLibrary(res.data);
-        if (res.changed) {
-          needsCloudMigration = true;
-          migratedPayload.mediaLibrary = res.data;
-        }
+        if (res.changed) needsCloudMigration = true;
       }
 
-      if (needsCloudMigration) {
-        saveClubDataToFirestore(migratedPayload);
+      // Only write cloud migrations back to Firestore when authenticated as an admin, sending all 6 required keys
+      if (needsCloudMigration && isAdminRef.current) {
+        const fullPayload: FullClubData = {
+          clubConfig: nextClubConfig,
+          siteContent: nextSiteContent,
+          instructors: nextInstructors,
+          summerCamp: nextSummerCamp,
+          classes: nextClasses,
+          mediaLibrary: nextMediaLibrary,
+        };
+        saveClubDataToFirestore(fullPayload);
       }
     });
 
@@ -316,10 +328,6 @@ export default function App() {
   }, [classes]);
 
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_mfa_config', JSON.stringify(mfaConfig));
-  }, [mfaConfig]);
-
-  useEffect(() => {
     localStorage.setItem('risor_jujutsu_site_content', JSON.stringify(siteContent));
   }, [siteContent]);
 
@@ -333,11 +341,9 @@ export default function App() {
     setSummerCamp(initialSummerCamp);
     setClasses(initialClasses);
     setVippsProducts(initialVippsProducts);
-    setMfaConfig(initialMFAConfig);
     setSiteContent(initialSiteContent);
     setMediaLibrary(initialMediaLibrary);
     resetMembers();
-    setIsAdminAuthenticated(false);
     localStorage.removeItem('risor_jujutsu_club_config');
     localStorage.removeItem('risor_jujutsu_instructors');
     localStorage.removeItem('risor_jujutsu_summer_camp');
@@ -346,23 +352,25 @@ export default function App() {
     localStorage.removeItem('risor_jujutsu_mfa_config');
     localStorage.removeItem('risor_jujutsu_site_content');
     localStorage.removeItem('risor_jujutsu_media_library');
-    saveClubDataToFirestore({
-      clubConfig: initialClubConfig,
-      siteContent: initialSiteContent,
-      instructors: initialInstructors,
-      summerCamp: initialSummerCamp,
-      classes: initialClasses,
-      mediaLibrary: initialMediaLibrary,
-    });
+    if (isAdmin) {
+      saveClubDataToFirestore({
+        clubConfig: initialClubConfig,
+        siteContent: initialSiteContent,
+        instructors: initialInstructors,
+        summerCamp: initialSummerCamp,
+        classes: initialClasses,
+        mediaLibrary: initialMediaLibrary,
+      });
+    }
   };
 
   const handleOpenVippsCheckout = (product: VippsProduct) => {
     setActiveVippsProduct(product);
   };
 
-  // Secure admin opening requiring 2FA MFA
+  // Secure admin opening requiring verified Firebase Admin access
   const handleOpenAdmin = () => {
-    if (isAdminAuthenticated) {
+    if (isAdmin) {
       setIsAdminOpen(true);
     } else {
       setIsAdminLoginOpen(true);
@@ -370,13 +378,12 @@ export default function App() {
   };
 
   const handleAdminLoginSuccess = () => {
-    setIsAdminAuthenticated(true);
     setIsAdminOpen(true);
   };
 
-  const handleAdminLogout = () => {
-    setIsAdminAuthenticated(false);
+  const handleAdminLogout = async () => {
     setIsAdminOpen(false);
+    await logout();
   };
 
   return (
@@ -388,6 +395,7 @@ export default function App() {
         clubConfig={clubConfig}
         onOpenAdmin={handleOpenAdmin}
         onOpenTrial={() => setIsTrialOpen(true)}
+        isAdmin={isAdmin}
       />
 
       {/* Main Content Area */}
@@ -633,13 +641,18 @@ export default function App() {
         isOpen={isAdminLoginOpen}
         onClose={() => setIsAdminLoginOpen(false)}
         onSuccess={handleAdminLoginSuccess}
-        mfaConfig={mfaConfig}
         clubConfig={clubConfig}
-        onUpdateMFAConfig={setMfaConfig}
+        user={user}
+        authLoading={authLoading}
+        isAdmin={isAdmin}
+        needsEmailVerification={needsEmailVerification}
+        notInvited={notInvited}
+        onRefreshVerification={refreshVerification}
+        onLogout={logout}
       />
 
       <AdminModal
-        isOpen={isAdminOpen}
+        isOpen={isAdminOpen && isAdmin}
         onClose={() => setIsAdminOpen(false)}
         clubConfig={clubConfig}
         onUpdateClubConfig={setClubConfig}
@@ -650,9 +663,9 @@ export default function App() {
         classes={classes}
         onUpdateClasses={setClasses}
         onResetDefaults={handleResetDefaults}
-        mfaConfig={mfaConfig}
-        onUpdateMFAConfig={setMfaConfig}
         onLogout={handleAdminLogout}
+        currentUser={user}
+        adminRole={adminRole}
         siteContent={siteContent}
         onUpdateSiteContent={setSiteContent}
         mediaLibrary={mediaLibrary}

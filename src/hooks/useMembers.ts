@@ -1,86 +1,98 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Member } from '../types';
 import { initialMembers, DEFAULT_SEMESTERS } from '../data/initialData';
-import { 
-  subscribeToMembers, 
-  saveMemberToFirestore, 
-  deleteMemberFromFirestore 
+import {
+  subscribeToMembers,
+  saveMemberToFirestore,
+  deleteMemberFromFirestore,
 } from '../lib/firebase';
 
-export function useMembers() {
-  const [members, setMembers] = useState<Member[]>(() => {
-    try {
-      const saved = localStorage.getItem('risor_jujutsu_members');
-      return saved ? JSON.parse(saved) : initialMembers;
-    } catch {
-      return initialMembers;
-    }
-  });
+export function useMembers(enabled: boolean = false) {
+  const [members, setMembers] = useState<Member[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-
-  // Sync with Firestore in real-time
+  // Only attach listener and load closed member registry when authenticated as admin
   useEffect(() => {
-    let hasSeededMembers = false;
-    const unsubscribe = subscribeToMembers((cloudMembers) => {
+    if (!enabled) {
+      setMembers([]);
       setIsLoading(false);
-      if (cloudMembers && cloudMembers.length > 0) {
-        setMembers(cloudMembers);
-      } else if (!hasSeededMembers && (!cloudMembers || cloudMembers.length === 0)) {
-        hasSeededMembers = true;
-        // Seed initial members into Firestore if collection is empty
-        initialMembers.forEach((m) => {
-          saveMemberToFirestore(m).catch(() => {});
-        });
+      return;
+    }
+
+    setIsLoading(true);
+    let hasSeededMembers = false;
+    const unsubscribe = subscribeToMembers(
+      (cloudMembers) => {
+        setIsLoading(false);
+        if (cloudMembers && cloudMembers.length > 0) {
+          setMembers(cloudMembers);
+        } else if (!hasSeededMembers && (!cloudMembers || cloudMembers.length === 0)) {
+          hasSeededMembers = true;
+          setMembers(initialMembers);
+          initialMembers.forEach((m) => {
+            saveMemberToFirestore(m).catch(() => {});
+          });
+        }
+      },
+      () => {
+        setIsLoading(false);
       }
-    });
+    );
 
     return () => unsubscribe();
-  }, []);
-
-  // Sync to local storage
-  useEffect(() => {
-    try {
-      localStorage.setItem('risor_jujutsu_members', JSON.stringify(members));
-    } catch (e) {
-      console.warn('Could not save members to localStorage', e);
-    }
-  }, [members]);
+  }, [enabled]);
 
   // Actions
-  const addMember = useCallback(async (newMember: Member) => {
-    setMembers((prev) => [newMember, ...prev.filter((m) => m.id !== newMember.id)]);
-    await saveMemberToFirestore(newMember);
-  }, []);
+  const addMember = useCallback(
+    async (newMember: Member) => {
+      if (!enabled) return;
+      setMembers((prev) => [newMember, ...prev.filter((m) => m.id !== newMember.id)]);
+      await saveMemberToFirestore(newMember);
+    },
+    [enabled]
+  );
 
-  const updateMember = useCallback(async (updatedMember: Member) => {
-    setMembers((prev) => prev.map((m) => (m.id === updatedMember.id ? updatedMember : m)));
-    await saveMemberToFirestore(updatedMember);
-  }, []);
+  const updateMember = useCallback(
+    async (updatedMember: Member) => {
+      if (!enabled) return;
+      setMembers((prev) => prev.map((m) => (m.id === updatedMember.id ? updatedMember : m)));
+      await saveMemberToFirestore(updatedMember);
+    },
+    [enabled]
+  );
 
-  const deleteMember = useCallback(async (id: string) => {
-    setMembers((prev) => prev.filter((m) => m.id !== id));
-    await deleteMemberFromFirestore(id);
-  }, []);
+  const deleteMember = useCallback(
+    async (id: string) => {
+      if (!enabled) return;
+      setMembers((prev) => prev.filter((m) => m.id !== id));
+      await deleteMemberFromFirestore(id);
+    },
+    [enabled]
+  );
 
-  const toggleFee = useCallback(async (member: Member) => {
-    const updatedMember: Member = {
-      ...member,
-      hasPaidFee: !member.hasPaidFee,
-      paidDate: !member.hasPaidFee ? new Date().toISOString().slice(0, 10) : undefined,
-      updatedAt: new Date().toISOString(),
-    };
-    setMembers((prev) => prev.map((m) => (m.id === updatedMember.id ? updatedMember : m)));
-    await saveMemberToFirestore(updatedMember);
-  }, []);
+  const toggleFee = useCallback(
+    async (member: Member) => {
+      if (!enabled) return;
+      const updatedMember: Member = {
+        ...member,
+        hasPaidFee: !member.hasPaidFee,
+        paidDate: !member.hasPaidFee ? new Date().toISOString().slice(0, 10) : '',
+        updatedAt: new Date().toISOString(),
+      };
+      setMembers((prev) => prev.map((m) => (m.id === updatedMember.id ? updatedMember : m)));
+      await saveMemberToFirestore(updatedMember);
+    },
+    [enabled]
+  );
 
   const resetMembers = useCallback(() => {
+    if (!enabled) return;
     setMembers(initialMembers);
     localStorage.removeItem('risor_jujutsu_members');
     initialMembers.forEach((m) => {
       saveMemberToFirestore(m).catch(() => {});
     });
-  }, []);
+  }, [enabled]);
 
   // Dynamic semesters
   const availableSemesters = useMemo(() => {

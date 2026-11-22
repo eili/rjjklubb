@@ -1,38 +1,49 @@
 import React, { useState, useEffect } from 'react';
-import QRCode from 'qrcode';
-import { 
-  ClubConfig, 
-  Instructor, 
-  SummerCampInfo, 
-  TrainingClass, 
-  AdminMFAConfig, 
-  SiteContent, 
+import { User } from 'firebase/auth';
+import {
+  ClubConfig,
+  Instructor,
+  SummerCampInfo,
+  TrainingClass,
+  SiteContent,
   CampPhoto,
   MediaItem,
   Member,
-  TrialBooking
+  TrialBooking,
+  AdminUser,
+  AdminInvite,
 } from '../types';
 import { initialSiteContent, initialMediaLibrary } from '../data/initialData';
 import { ImageInput } from './ImageInput';
 import { MediaGallery } from './MediaGallery';
 import { MemberList } from './MemberList';
-import { saveClubDataToFirestore, fetchCurrentCloudData, FullClubData } from '../lib/firebase';
-import { 
-  X, 
-  Settings, 
-  Users, 
-  Sun, 
-  Save, 
-  Plus, 
-  Trash2, 
-  QrCode, 
+import {
+  saveClubDataToFirestore,
+  fetchCurrentCloudData,
+  FullClubData,
+  subscribeToAdmins,
+  subscribeToAdminInvites,
+  createAdminInvite,
+  deleteAdminInvite,
+  revokeAdminUser,
+  changeCurrentPassword,
+  sendAdminPasswordReset,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+} from '../lib/firebase';
+import {
+  X,
+  Settings,
+  Users,
+  Sun,
+  Save,
+  Plus,
+  Trash2,
+  QrCode,
   RotateCcw,
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
   Lock,
-  Smartphone,
-  KeyRound,
   Copy,
   LogOut,
   RefreshCw,
@@ -48,9 +59,9 @@ import {
   UploadCloud,
   Database,
   ExternalLink,
-  UserCheck
+  UserCheck,
+  UserPlus,
 } from 'lucide-react';
-import { generateBase32Secret, generateBackupCodes, getOTPAuthURL } from '../utils/totp';
 
 interface AdminModalProps {
   isOpen: boolean;
@@ -64,9 +75,9 @@ interface AdminModalProps {
   classes?: TrainingClass[];
   onUpdateClasses?: (classes: TrainingClass[]) => void;
   onResetDefaults: () => void;
-  mfaConfig: AdminMFAConfig;
-  onUpdateMFAConfig: (config: AdminMFAConfig) => void;
   onLogout: () => void;
+  currentUser?: User | null;
+  adminRole?: string | null;
   siteContent?: SiteContent;
   onUpdateSiteContent?: (content: SiteContent) => void;
   mediaLibrary?: MediaItem[];
@@ -93,9 +104,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   classes = [],
   onUpdateClasses,
   onResetDefaults,
-  mfaConfig,
-  onUpdateMFAConfig,
   onLogout,
+  currentUser,
+  adminRole,
   siteContent = initialSiteContent,
   onUpdateSiteContent,
   mediaLibrary = initialMediaLibrary,
@@ -128,7 +139,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [tempConfig, setTempConfig] = useState<ClubConfig>(clubConfig);
   const [tempCamp, setTempCamp] = useState<SummerCampInfo>(summerCamp);
   const [tempInstructors, setTempInstructors] = useState<Instructor[]>(instructors);
-  const [tempMFA, setTempMFA] = useState<AdminMFAConfig>(mfaConfig);
   const [tempSiteContent, setTempSiteContent] = useState<SiteContent>(siteContent || initialSiteContent);
   const [tempMediaLibrary, setTempMediaLibrary] = useState<MediaItem[]>(mediaLibrary || initialMediaLibrary);
 
@@ -159,12 +169,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     category: 'trening',
   });
 
-  // MFA settings local state
-  const [mfaQrUrl, setMfaQrUrl] = useState('');
+  // Firebase Admin users, invites & password change state
+  const [admins, setAdmins] = useState<AdminUser[]>([]);
+  const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('Klubbleder / Instruktør');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteStatusMsg, setInviteStatusMsg] = useState('');
+  const [inviteErrorMsg, setInviteErrorMsg] = useState('');
+  const [lastInvitedInfo, setLastInvitedInfo] = useState<{ name: string; email: string } | null>(null);
+  const [copiedInviteGuide, setCopiedInviteGuide] = useState(false);
+
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordToast, setPasswordToast] = useState('');
-  const [copiedKey, setCopiedKey] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   // Sync / Export / Import state
   const [showSyncModal, setShowSyncModal] = useState(false);
@@ -181,35 +202,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       setTempInstructors(instructors);
       setTempSiteContent(siteContent || initialSiteContent);
       setTempMediaLibrary(mediaLibrary || initialMediaLibrary);
-      setTempMFA(mfaConfig || {
-        isEnabled: true,
-        totpSecret: 'JBSWY3DPEHPK3PXP',
-        backupCodes: ['4829-1094', '9912-3841', '7521-6643', '2019-8472'],
-        adminEmail: 'kittel@risorjujutsu.no',
-        password: 'risorjujutsu2026',
-      });
       setEditingInstId(null);
       setEditingInstData(null);
     }
-  }, [isOpen, clubConfig, summerCamp, instructors, mfaConfig, siteContent, mediaLibrary]);
+  }, [isOpen, clubConfig, summerCamp, instructors, siteContent, mediaLibrary]);
 
-  // QR Code generator effect (MUST be placed before any early returns)
+  // Subscribe to Firebase admins & invites while AdminModal is open
   useEffect(() => {
-    if (tempMFA?.totpSecret) {
-      const url = getOTPAuthURL(
-        tempMFA.adminEmail || 'admin@risorjujutsu.no',
-        tempConfig?.clubName || 'Risør Ju Jutsu klubb',
-        tempMFA.totpSecret
-      );
-      QRCode.toDataURL(url, {
-        width: 180,
-        margin: 2,
-        color: { dark: '#1c1917', light: '#ffffff' },
-      })
-        .then(setMfaQrUrl)
-        .catch(() => {});
-    }
-  }, [tempMFA?.totpSecret, tempMFA?.adminEmail, tempConfig?.clubName]);
+    if (!isOpen) return;
+    const unsubAdmins = subscribeToAdmins((list) => setAdmins(list));
+    const unsubInvites = subscribeToAdminInvites((list) => setAdminInvites(list));
+    return () => {
+      unsubAdmins();
+      unsubInvites();
+    };
+  }, [isOpen]);
 
   // Keyboard shortcut (Escape) & prevent body scroll
   useEffect(() => {
@@ -243,7 +250,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     onUpdateClubConfig(tempConfig);
     onUpdateSummerCamp(tempCamp);
     onUpdateInstructors(tempInstructors);
-    onUpdateMFAConfig(tempMFA);
     if (onUpdateSiteContent) {
       onUpdateSiteContent(tempSiteContent);
     }
@@ -464,50 +470,115 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
-  // MFA Handlers
-  const handleRegenerateSecret = () => {
-    if (confirm('Generere ny hemmelig TOTP-nøkkel? Du må skanne den nye QR-koden i mobilappen (Google/Microsoft Authenticator) på nytt.')) {
-      const newSecret = generateBase32Secret(16);
-      const updated = { ...tempMFA, totpSecret: newSecret };
-      setTempMFA(updated);
-      onUpdateMFAConfig(updated);
-      triggerSaveToast();
-    }
-  };
+  // Firebase Admin & Invite Handlers
+  const isPasswordProvider = currentUser?.providerData?.some((p) => p.providerId === 'password') ?? false;
 
-  const handleRegenerateBackupCodes = () => {
-    if (confirm('Generere 4 nye nød-reservekoder? Tidligere reservekoder vil bli ugyldiggjort.')) {
-      const newCodes = generateBackupCodes(4);
-      const updated = { ...tempMFA, backupCodes: newCodes };
-      setTempMFA(updated);
-      onUpdateMFAConfig(updated);
-      triggerSaveToast();
-    }
-  };
-
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPasswordToast('');
+    setPasswordError('');
     if (!newPassword || newPassword.length < 6) {
-      setPasswordToast('Passordet må være minst 6 tegn langt.');
+      setPasswordError('Passordet må være minst 6 tegn langt.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordToast('Passordene matcher ikke.');
+      setPasswordError('Passordene matcher ikke.');
       return;
     }
-    const updated = { ...tempMFA, password: newPassword };
-    setTempMFA(updated);
-    onUpdateMFAConfig(updated);
-    setNewPassword('');
-    setConfirmPassword('');
-    setPasswordToast('Admin-passord er oppdatert!');
-    setTimeout(() => setPasswordToast(''), 3000);
+    setIsChangingPassword(true);
+    try {
+      await changeCurrentPassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordToast('Ditt personlige passord er nå oppdatert!');
+      setTimeout(() => setPasswordToast(''), 4000);
+    } catch (err: any) {
+      if (err?.code === 'auth/requires-recent-login') {
+        setPasswordError(
+          'Av sikkerhetshensyn må du logge ut og inn igjen før du kan endre passord.'
+        );
+      } else {
+        setPasswordError(err?.message || 'Kunne ikke oppdatere passord.');
+      }
+    } finally {
+      setIsChangingPassword(false);
+    }
   };
 
-  const handleCopySecret = () => {
-    navigator.clipboard.writeText(tempMFA.totpSecret || '');
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
+  const handleSendPasswordResetSelf = async () => {
+    if (!currentUser?.email) return;
+    setPasswordError('');
+    setPasswordToast('');
+    try {
+      await sendAdminPasswordReset(currentUser.email);
+      setPasswordToast(`E-post med lenke for å sette nytt passord er sendt til ${currentUser.email}.`);
+    } catch (err: any) {
+      setPasswordError(err?.message || 'Kunne ikke sende e-post for tilbakestilling av passord.');
+    }
+  };
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteErrorMsg('');
+    setInviteStatusMsg('');
+    const normalizedEmail = inviteEmail.trim().toLowerCase();
+    if (!inviteName.trim() || !normalizedEmail || !normalizedEmail.includes('@')) {
+      setInviteErrorMsg('Fyll inn både navn og en gyldig e-postadresse.');
+      return;
+    }
+
+    setInviteBusy(true);
+    try {
+      const res = await createAdminInvite({
+        name: inviteName.trim(),
+        email: normalizedEmail,
+        role: inviteRole.trim() || 'Klubbadmin',
+      });
+      if (res.success) {
+        setLastInvitedInfo({ name: inviteName.trim(), email: normalizedEmail });
+        setInviteStatusMsg(`Invitasjon opprettet for ${normalizedEmail}!`);
+        setInviteName('');
+        setInviteEmail('');
+      } else {
+        setInviteErrorMsg(res.error || 'Kunne ikke opprette invitasjon.');
+      }
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleCopyInviteGuide = (targetName: string, targetEmail: string) => {
+    const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
+    const message = [
+      `Hei ${targetName}!`,
+      ``,
+      `Du har nå fått administratortilgang til nettsiden og medlemslisten for ${tempConfig.clubName}.`,
+      ``,
+      `Slik aktiverer du tilgangen (krever ikke Google-konto):`,
+      `1. Gå til ${appUrl} og klikk «Admin» øverst til høyre.`,
+      `2. Velg fanen «Aktiver invitasjon».`,
+      `3. Skriv inn navnet ditt, e-postadressen ${targetEmail}, og velg ditt eget passord (minst 6 tegn).`,
+      `4. Klikk på bekreftelseslenken du får på e-post fra Firebase, og trykk deretter «Jeg har bekreftet e-posten – fortsett».`,
+      ``,
+      `Deretter logger du alltid inn med ${targetEmail} og ditt eget passord.`,
+    ].join('\n');
+
+    navigator.clipboard.writeText(message);
+    setCopiedInviteGuide(true);
+    setTimeout(() => setCopiedInviteGuide(false), 3000);
+  };
+
+  const handleDeleteInvite = async (inviteId: string) => {
+    if (confirm('Slette denne invitasjonen?')) {
+      await deleteAdminInvite(inviteId);
+    }
+  };
+
+  const handleRevokeAdmin = async (admin: AdminUser) => {
+    if (admin.email === BOOTSTRAPPED_ADMIN_EMAIL || admin.uid === currentUser?.uid) return;
+    if (confirm(`Fjerne administratortilgangen for ${admin.name} (${admin.email})?`)) {
+      await revokeAdminUser(admin.uid);
+    }
   };
 
   return (
@@ -670,7 +741,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Sikkerhet & MFA</span>
+            <span>Admin-brukere & Tilgang</span>
           </button>
         </div>
 
@@ -1530,172 +1601,337 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </div>
           )}
 
-          {/* TAB 5: SIKKERHET & MFA */}
+          {/* TAB 5: ADMIN-BRUKERE & TILGANG (FIREBASE AUTH) */}
           {activeTab === 'sikkerhet' && (
             <div className="space-y-6">
-              {/* MFA Status & Setup Box */}
+              {/* Logged-in user + personal password management */}
               <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
                   <div>
-                    <span className="text-[10px] font-mono font-bold text-amber-700 uppercase tracking-wider block">
-                      Aktiv Status
+                    <span className="text-[10px] font-mono font-bold text-emerald-700 uppercase tracking-wider block">
+                      Innlogget med Firebase Authentication
                     </span>
-                    <h4 className="font-heading font-bold text-base text-stone-900 flex items-center gap-2">
-                      <span>TOTP Flerfaktorautentisering</span>
+                    <h4 className="font-heading font-bold text-base text-stone-900 flex flex-wrap items-center gap-2">
+                      <span>{currentUser?.displayName || currentUser?.email || 'Administrator'}</span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] uppercase">
-                        Aktiv
+                        {adminRole || 'Klubbadmin'}
                       </span>
                     </h4>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleRegenerateSecret}
-                    className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold border border-stone-300 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 text-stone-600" />
-                    <span>Koble til ny telefon (Ny QR)</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
-                  <div className="sm:col-span-5 flex flex-col items-center p-3 bg-stone-50 rounded-2xl border border-stone-200 text-center">
-                    {mfaQrUrl ? (
-                      <img
-                        src={mfaQrUrl}
-                        alt="2FA QR Code"
-                        className="w-40 h-40 rounded-xl shadow-sm border border-stone-200"
-                      />
-                    ) : (
-                      <div className="w-40 h-40 flex items-center justify-center text-xs text-stone-400">
-                        Laster QR-kode...
-                      </div>
-                    )}
-                    <span className="text-[10px] text-stone-500 font-medium mt-2">
-                      Skann med Google / Microsoft Authenticator
-                    </span>
-                  </div>
-
-                  <div className="sm:col-span-7 space-y-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Hemmelig Base32-nøkkel:
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <span className="flex-1 px-3 py-2 bg-stone-100 rounded-xl font-mono text-xs font-extrabold text-stone-900 border border-stone-200">
-                          {tempMFA.totpSecret}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleCopySecret}
-                          className="px-3 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          {copiedKey ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedKey ? 'Kopiert' : 'Kopier'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1 text-[11px] text-stone-600">
-                      <p>• <strong>Konto:</strong> {tempMFA.adminEmail || 'kittel@risorjujutsu.no'}</p>
-                      <p>• <strong>Utsteder:</strong> {tempConfig.clubName}</p>
-                      <p>• <strong>Tidsintervall:</strong> 30 sekunder (RFC 6238)</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Emergency Backup Codes */}
-              <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
-                  <div>
-                    <h4 className="font-heading font-bold text-sm text-stone-900 flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-amber-600" />
-                      <span>Nød-reservekoder (Backup Codes)</span>
-                    </h4>
-                    <p className="text-[11px] text-stone-500">
-                      Hver kode kan brukes én gang dersom du ikke har tilgang til autentiseringsappen.
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      E-post: <strong>{currentUser?.email}</strong> • Innloggingsmåte:{' '}
+                      <strong>{isPasswordProvider ? 'E-post & personlig passord' : 'Google-konto'}</strong>
                     </p>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleRegenerateBackupCodes}
-                    className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold border border-stone-300 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 text-stone-600" />
-                    <span>Generer nye reservekoder</span>
-                  </button>
                 </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {(tempMFA?.backupCodes || ['4829-1094', '9912-3841', '7521-6643', '2019-8472']).map((code, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 bg-stone-50 border border-stone-200 rounded-xl text-center font-mono text-xs font-bold text-stone-900"
-                    >
-                      {code}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Change Admin Password */}
-              <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
-                <h4 className="font-heading font-bold text-sm text-stone-900 flex items-center gap-2 border-b border-stone-100 pb-3">
-                  <Lock className="w-4 h-4 text-amber-600" />
-                  <span>Endre Hovedpassord for Admin</span>
-                </h4>
 
                 {passwordToast && (
-                  <div className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-                    passwordToast.includes('oppdatert')
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                      : 'bg-red-50 text-red-800 border border-red-200'
-                  }`}>
-                    {passwordToast.includes('oppdatert') ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 text-red-600" />
-                    )}
+                  <div className="p-3 rounded-xl text-xs flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>{passwordToast}</span>
                   </div>
                 )}
 
-                <form onSubmit={handleChangePassword} className="space-y-3 max-w-md">
-                  <div>
+                {passwordError && (
+                  <div className="p-3 rounded-xl text-xs flex items-center gap-2 bg-red-50 text-red-800 border border-red-200">
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{passwordError}</span>
+                  </div>
+                )}
+
+                {isPasswordProvider ? (
+                  <form onSubmit={handleChangePassword} className="space-y-3 max-w-md pt-1">
+                    <h5 className="font-bold text-xs text-stone-800 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Bytt ditt personlige passord</span>
+                    </h5>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                          Nytt passord (minst 6 tegn):
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="Nytt passord..."
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                          Gjenta nytt passord:
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="Gjenta passord..."
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isChangingPassword}
+                      className="px-4 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow"
+                    >
+                      {isChangingPassword ? 'Oppdaterer...' : 'Oppdater mitt passord'}
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+                    <p className="text-[11px] text-stone-600 leading-relaxed max-w-lg">
+                      Du er logget inn via Google-kontoen din. Passordet administreres av Google, eller du kan få tilsendt en e-postlenke dersom du også vil sette et eget e-postpassord.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSendPasswordResetSelf}
+                      className="px-3 py-1.5 bg-white hover:bg-stone-100 text-stone-800 font-semibold text-xs rounded-lg border border-stone-300 cursor-pointer"
+                    >
+                      Send passord-lenke på e-post
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Invite New Admin (No Google Account Needed) */}
+              <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+                <div className="border-b border-stone-100 pb-3">
+                  <h4 className="font-heading font-bold text-sm text-stone-900 flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-amber-600" />
+                    <span>Inviter ny administrator (uten krav om Google-konto)</span>
+                  </h4>
+                  <p className="text-[11px] text-stone-500 mt-0.5 leading-relaxed">
+                    Legg inn e-postadressen til personen som skal få administratortilgang (f.eks. online.no, outlook.com eller gmail.com). Når vedkommende aktiverer invitasjonen med sin egen e-post og velger sitt eget passord, får de full tilgang.
+                  </p>
+                </div>
+
+                {inviteErrorMsg && (
+                  <div className="p-3 rounded-xl text-xs flex items-center gap-2 bg-red-50 text-red-800 border border-red-200">
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{inviteErrorMsg}</span>
+                  </div>
+                )}
+
+                {inviteStatusMsg && (
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                    <div className="flex items-center gap-2 text-emerald-800 font-bold text-xs">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{inviteStatusMsg}</span>
+                    </div>
+                    {lastInvitedInfo && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-emerald-900">
+                          Send aktiveringsoppskriften til {lastInvitedInfo.name} på SMS eller e-post:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyInviteGuide(lastInvitedInfo.name, lastInvitedInfo.email)}
+                          className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          {copiedInviteGuide ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{copiedInviteGuide ? 'Instruksjon kopiert!' : 'Kopier velkomstmelding'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <form onSubmit={handleCreateInvite} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-4">
                     <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                      Nytt admin-passord (minst 6 tegn):
+                      Navn på ny admin:
                     </label>
                     <input
-                      type="password"
-                      placeholder="Skriv inn nytt passord..."
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
+                      type="text"
+                      required
+                      placeholder="f.eks. Kittel Gjernes"
+                      value={inviteName}
+                      onChange={(e) => setInviteName(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900"
                     />
                   </div>
-
-                  <div>
+                  <div className="sm:col-span-4">
                     <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                      Gjenta nytt admin-passord:
+                      E-postadresse:
                     </label>
                     <input
-                      type="password"
-                      placeholder="Gjenta passord..."
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      type="email"
+                      required
+                      placeholder="f.eks. kitt-g@online.no"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900"
                     />
                   </div>
-
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow"
-                  >
-                    Oppdater passord
-                  </button>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                      Rolle i klubben:
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="f.eks. Klubbleder"
+                      value={inviteRole}
+                      onChange={(e) => setInviteRole(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-12 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={inviteBusy}
+                      className="px-4 py-2.5 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow"
+                    >
+                      <Plus className="w-4 h-4 text-amber-400" />
+                      <span>{inviteBusy ? 'Oppretter...' : 'Legg til admin-invitasjon'}</span>
+                    </button>
+                  </div>
                 </form>
+              </div>
+
+              {/* Active Admins & Invites Lists */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Active Admins */}
+                <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3">
+                  <h4 className="font-heading font-bold text-sm text-stone-900 flex items-center justify-between border-b border-stone-100 pb-2.5">
+                    <span className="flex items-center gap-2">
+                      <UserCheck className="w-4 h-4 text-emerald-600" />
+                      <span>Aktive administratorer ({admins.length})</span>
+                    </span>
+                  </h4>
+
+                  {admins.length === 0 ? (
+                    <p className="text-xs text-stone-500 py-2">Laster administratorer...</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {admins.map((admin) => {
+                        const isOwner = admin.email === BOOTSTRAPPED_ADMIN_EMAIL;
+                        const isSelf = admin.uid === currentUser?.uid;
+                        return (
+                          <div
+                            key={admin.uid}
+                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-xs text-stone-900 truncate">
+                                  {admin.name}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                  {admin.role}
+                                </span>
+                                {isSelf && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                    Deg
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-stone-600 truncate mt-0.5">{admin.email}</p>
+                            </div>
+
+                            {!isOwner && !isSelf && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeAdmin(admin)}
+                                className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                                title="Fjern administratortilgang"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Fjern</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Invites */}
+                <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3">
+                  <h4 className="font-heading font-bold text-sm text-stone-900 flex items-center gap-2 border-b border-stone-100 pb-2.5">
+                    <Mail className="w-4 h-4 text-amber-600" />
+                    <span>Invitasjoner ({adminInvites.length})</span>
+                  </h4>
+
+                  {adminInvites.length === 0 ? (
+                    <p className="text-xs text-stone-500 py-2">
+                      Ingen invitasjoner sendt ennå. Bruk skjemaet over for å invitere en ny administrator.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {adminInvites.map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-xs text-stone-900 truncate">
+                                {inv.name}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  inv.status === 'active'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {inv.status === 'active' ? 'Aktivert' : 'Venter på aktivering'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-stone-600 truncate mt-0.5">
+                              {inv.email} • {inv.role}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {inv.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyInviteGuide(inv.name, inv.email)}
+                                className="p-1.5 rounded-lg bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 cursor-pointer"
+                                title="Kopier aktiveringsinstruks"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteInvite(inv.id)}
+                              className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 cursor-pointer"
+                              title="Slett invitasjon"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Firebase Console One-Time Reminder */}
+              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-amber-950">
+                    Engangsoppsett for e-post og passord i Firebase Console
+                  </p>
+                  <p className="text-[11px] text-amber-900 leading-relaxed">
+                    For at nye administratorer uten Google-konto skal kunne bruke e-post + passord, må leverandøren{' '}
+                    <strong>Email/Password</strong> være aktivert i Firebase Console under Authentication → Sign-in method.
+                  </p>
+                </div>
+                <a
+                  href="https://console.firebase.google.com/project/gen-lang-client-0876813662/authentication/providers"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] rounded-xl flex items-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <span>Åpne Firebase Auth</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               </div>
             </div>
           )}
@@ -1947,13 +2183,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (confirm('Er du sikker på at du vil logge ut av admin? Du må taste inn passord og MFA-kode ved neste innlogging.')) {
+                if (confirm('Er du sikker på at du vil logge ut av administrasjonspanelet?')) {
                   onLogout();
                   onClose();
                 }
               }}
               className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs rounded-xl border border-red-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Logg ut og krev 2FA ved neste åpning"
+              title="Logg ut av administratorøkten"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Logg ut av admin</span>
