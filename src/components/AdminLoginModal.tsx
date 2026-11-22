@@ -54,8 +54,9 @@ function mapFirebaseAuthError(err: any): string {
     case 'auth/invalid-email':
       return 'Ugyldig format på e-postadressen.';
     case 'auth/popup-closed-by-user':
+      return 'Innloggingsvinduet for Google ble lukket eller blokkert av nettleseren. Prøv å åpne siden i en egen nettleserfane (ikke innebygd forhåndsvisning), tillat popup-vinduer, eller logg inn med e-post og passord i stedet.';
     case 'auth/cancelled-popup-request':
-      return 'Google-innloggingen ble avbrutt.';
+      return 'Google-innloggingen ble avbrutt fordi et annet innloggingsvindu allerede var åpent. Prøv igjen.';
     case 'auth/popup-blocked':
       return 'Nettleseren blokkerte innloggingsvinduet. Tillat popup-vinduer for denne siden og prøv igjen.';
     case 'auth/too-many-requests':
@@ -90,6 +91,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   // Auto-open Admin panel once authenticated as admin while modal is open
   useEffect(() => {
@@ -432,7 +435,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Aktiver invitasjon</span>
+                  <span>Aktiver / Opprett</span>
                 </button>
               </div>
 
@@ -539,11 +542,27 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                     <span>Logg inn med Google-konto</span>
                   </button>
 
+                  {isInIframe && (
+                    <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center justify-between gap-2">
+                      <span>
+                        Google-popup kan bli blokkert inne i forhåndsvisningsrammen.
+                      </span>
+                      <a
+                        href={typeof window !== 'undefined' ? window.location.href : '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg shrink-0 whitespace-nowrap"
+                      >
+                        Åpne i ny fane
+                      </a>
+                    </div>
+                  )}
+
                   <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl text-[11px] text-stone-500 flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>
-                      Ny administrator uten Google-konto? Velg{' '}
-                      <strong className="text-stone-700">«Aktiver invitasjon»</strong> øverst for å opprette ditt personlige passord med din vanlige e-postadresse.
+                      Ny administrator eller ønsker du innlogging med eget passord uten Google-popup? Velg{' '}
+                      <strong className="text-stone-700">«Aktiver / Opprett»</strong> øverst.
                     </span>
                   </div>
                 </div>
@@ -553,7 +572,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               {mode === 'activate' && (
                 <form onSubmit={handleActivateInvite} className="space-y-3.5">
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 leading-relaxed">
-                    <strong>For inviterte administratorer:</strong> Bruk samme e-postadresse som klubbleder har lagt inn i invitasjonen (uansett e-postleverandør, f.eks. online.no, outlook.com eller gmail.com).
+                    <strong>For inviterte administratorer & hovedadmin:</strong> Skriv inn e-postadressen din (uansett leverandør, f.eks. online.no, outlook.com eller gmail.com) og velg et personlig passord.
                   </div>
 
                   <div>
