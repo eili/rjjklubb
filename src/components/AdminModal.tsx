@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User } from 'firebase/auth';
 import {
   ClubConfig,
@@ -19,6 +19,9 @@ import { MediaGallery } from './MediaGallery';
 import { MemberList } from './MemberList';
 import {
   saveClubDataToFirestore,
+  saveClubDataWithResult,
+  saveCampPhotoToFirestore,
+  deleteCampPhotoFromFirestore,
   fetchCurrentCloudData,
   FullClubData,
   subscribeToAdmins,
@@ -123,6 +126,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [activeTab, setActiveTab] = useState<'innhold' | 'galleri' | 'medlemmer' | 'instruktorer' | 'leir' | 'klubb' | 'database' | 'sikkerhet'>('innhold');
   const [contentSubTab, setContentSubTab] = useState<'forside' | 'om-jujutsu' | 'soke-yamaue'>('forside');
   const [saveToast, setSaveToast] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
   const pendingTrialCount = trialBookings.filter((b) => b.status === 'pending').length;
 
@@ -161,6 +166,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   // Camp photo gallery management
   const [showAddPhoto, setShowAddPhoto] = useState(false);
+  const [campPhotoError, setCampPhotoError] = useState('');
+  const [isSavingCampPhoto, setIsSavingCampPhoto] = useState(false);
   const [newPhoto, setNewPhoto] = useState<Partial<CampPhoto>>({
     url: '',
     title: '',
@@ -194,9 +201,10 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [importStatus, setImportStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [importErrorMessage, setImportErrorMessage] = useState('');
 
-  // Synchronize local state with props when modal opens or props update
+  // Synchronize local state only when modal transitions from closed -> open (prevents background snapshots from wiping edits)
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setTempConfig(clubConfig);
       setTempCamp(summerCamp);
       setTempInstructors(instructors);
@@ -204,7 +212,10 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       setTempMediaLibrary(mediaLibrary || initialMediaLibrary);
       setEditingInstId(null);
       setEditingInstData(null);
+      setSaveError('');
+      setCampPhotoError('');
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, clubConfig, summerCamp, instructors, siteContent, mediaLibrary]);
 
   // Subscribe to Firebase admins & invites while AdminModal is open
@@ -242,11 +253,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   if (!isOpen) return null;
 
   const triggerSaveToast = () => {
+    setSaveError('');
     setSaveToast(true);
-    setTimeout(() => setSaveToast(false), 2500);
+    setTimeout(() => setSaveToast(false), 3000);
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
+    setSaveError('');
+    setIsSavingAll(true);
     onUpdateClubConfig(tempConfig);
     onUpdateSummerCamp(tempCamp);
     onUpdateInstructors(tempInstructors);
@@ -256,16 +270,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     if (onUpdateMediaLibrary) {
       onUpdateMediaLibrary(tempMediaLibrary);
     }
-    // Also save directly to Firebase Firestore
-    saveClubDataToFirestore({
-      clubConfig: tempConfig,
-      siteContent: tempSiteContent,
-      instructors: tempInstructors,
-      summerCamp: tempCamp,
-      classes: classes,
-      mediaLibrary: tempMediaLibrary,
-    });
-    triggerSaveToast();
+    try {
+      const res = await saveClubDataWithResult({
+        clubConfig: tempConfig,
+        siteContent: tempSiteContent,
+        instructors: tempInstructors,
+        summerCamp: tempCamp,
+        classes: classes,
+        mediaLibrary: tempMediaLibrary,
+      });
+      if (res.success) {
+        triggerSaveToast();
+      } else {
+        setSaveError(res.error || 'Kunne ikke lagre endringene til skyen. Sjekk tilkobling og tilgang.');
+      }
+    } finally {
+      setIsSavingAll(false);
+    }
   };
 
   // Instructor Edit Handlers
@@ -440,32 +461,61 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
-  // Camp Photos Handlers
-  const handleAddCampPhoto = () => {
-    if (!newPhoto.url || !newPhoto.title) return;
+  // Camp Photos Handlers (saved immediately as individual Firestore docs in /campPhotos)
+  const handleAddCampPhoto = async () => {
+    setCampPhotoError('');
+    if (!newPhoto.url) {
+      setCampPhotoError('Last opp et bilde eller lim inn en bilde-URL først.');
+      return;
+    }
+
+    const year = Math.min(2100, Math.max(1990, Math.round(Number(newPhoto.year) || 2026)));
+    const title = (newPhoto.title || '').trim() || `Sommerleir ${year}`;
     const photo: CampPhoto = {
-      id: 'photo-' + Date.now(),
+      id: 'photo_' + Date.now(),
       url: newPhoto.url,
-      title: newPhoto.title,
-      caption: newPhoto.caption || '',
-      year: Number(newPhoto.year) || 2026,
+      title,
+      caption: (newPhoto.caption || '').trim(),
+      year,
       category: newPhoto.category || 'trening',
     };
-    const updatedGallery = [photo, ...(tempCamp.gallery || [])];
-    const updatedCamp = { ...tempCamp, gallery: updatedGallery };
-    setTempCamp(updatedCamp);
-    onUpdateSummerCamp(updatedCamp);
-    setShowAddPhoto(false);
-    setNewPhoto({ url: '', title: '', caption: '', year: 2026, category: 'trening' });
-    triggerSaveToast();
+
+    setIsSavingCampPhoto(true);
+    try {
+      const res = await saveCampPhotoToFirestore(photo);
+      if (!res.success) {
+        setCampPhotoError(res.error || 'Kunne ikke lagre bildet til databasen. Prøv igjen.');
+        return;
+      }
+
+      const updatedGallery = [photo, ...(tempCamp.gallery || []).filter((p) => p.id !== photo.id)];
+      const updatedCamp = { ...tempCamp, gallery: updatedGallery };
+      setTempCamp(updatedCamp);
+      onUpdateSummerCamp(updatedCamp);
+      setShowAddPhoto(false);
+      setNewPhoto({ url: '', title: '', caption: '', year: 2026, category: 'trening' });
+      triggerSaveToast();
+    } finally {
+      setIsSavingCampPhoto(false);
+    }
   };
 
-  const handleDeleteCampPhoto = (id: string) => {
+  const handleDeleteCampPhoto = async (id: string) => {
     if (confirm('Fjerne dette bildet fra leirgalleriet?')) {
       const updatedGallery = (tempCamp.gallery || []).filter((p) => p.id !== id);
       const updatedCamp = { ...tempCamp, gallery: updatedGallery };
       setTempCamp(updatedCamp);
       onUpdateSummerCamp(updatedCamp);
+
+      await deleteCampPhotoFromFirestore(id);
+      await saveClubDataWithResult({
+        clubConfig: tempConfig,
+        siteContent: tempSiteContent,
+        instructors: tempInstructors,
+        summerCamp: updatedCamp,
+        classes: classes,
+        mediaLibrary: tempMediaLibrary,
+      });
       triggerSaveToast();
     }
   };
@@ -1406,10 +1456,20 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       Nytt bilde i sommerleirgalleriet
                     </h5>
 
+                    {campPhotoError && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                        <span>{campPhotoError}</span>
+                      </div>
+                    )}
+
                     <ImageInput
                       label="Velg bilde (Last opp fra mobil/PC eller lim inn URL)"
                       value={newPhoto.url || ''}
-                      onChange={(url) => setNewPhoto({ ...newPhoto, url })}
+                      onChange={(url) => {
+                        setNewPhoto({ ...newPhoto, url });
+                        setCampPhotoError('');
+                      }}
                       aspectRatio="video"
                       mediaLibrary={tempMediaLibrary}
                       onUpdateMediaLibrary={setTempMediaLibrary}
@@ -1463,10 +1523,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
                     <button
                       type="button"
+                      disabled={isSavingCampPhoto}
                       onClick={handleAddCampPhoto}
-                      className="px-4 py-2 bg-stone-900 text-white font-bold text-xs rounded-xl cursor-pointer"
+                      className="px-4 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
                     >
-                      Legg til bilde i galleriet
+                      <Plus className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{isSavingCampPhoto ? 'Lagrer bilde...' : 'Legg til og lagre bilde'}</span>
                     </button>
                   </div>
                 )}
@@ -2177,6 +2239,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 Endringer lagret!
               </span>
             )}
+            {saveError && (
+              <span className="text-red-700 font-bold text-xs flex items-center gap-1 animate-in fade-in max-w-md">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{saveError}</span>
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -2205,11 +2273,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
             <button
               type="button"
+              disabled={isSavingAll}
               onClick={handleSaveAll}
-              className="px-5 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow cursor-pointer"
+              className="px-5 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow cursor-pointer"
             >
               <Save className="w-4 h-4 text-amber-400" />
-              <span>Lagre alle endringer</span>
+              <span>{isSavingAll ? 'Lagrer...' : 'Lagre alle endringer'}</span>
             </button>
           </div>
         </div>

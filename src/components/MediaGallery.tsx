@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { MediaItem } from '../types';
 import { curatedUnsplashCatalog, UnsplashPreset } from '../data/initialData';
+import { compressImageFile } from '../utils/imageCompression';
 import { 
   Upload, 
   Search, 
@@ -126,68 +127,42 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     }
   };
 
-  // Handle local file upload with canvas compression
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle local file upload with adaptive canvas compression
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsProcessing(true);
-    const reader = new FileReader();
+    try {
+      const dataUrl = await compressImageFile(file, {
+        maxDimension: 1000,
+        maxDataUrlLength: 200_000,
+      });
 
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const MAX_DIM = 1200;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_DIM) {
-            height = Math.round((height * MAX_DIM) / width);
-            width = MAX_DIM;
-          }
-        } else {
-          if (height > MAX_DIM) {
-            width = Math.round((width * MAX_DIM) / height);
-            height = MAX_DIM;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-
-          const title = uploadTitle.trim() || file.name.replace(/\.[^/.]+$/, '');
-          const newItem: MediaItem = {
-            id: 'media-' + Date.now(),
-            url: dataUrl,
-            title: title,
-            category: uploadCategory,
-            source: 'upload',
-            addedAt: new Date().toISOString().split('T')[0],
-          };
-
-          const updated = [newItem, ...mediaLibrary];
-          onUpdateMediaLibrary(updated);
-          setUploadTitle('');
-          setActiveSubTab('gallery');
-
-          if (isPickerMode && onSelectImage) {
-            onSelectImage(dataUrl);
-          }
-        }
-        setIsProcessing(false);
+      const title = uploadTitle.trim() || file.name.replace(/\.[^/.]+$/, '');
+      const newItem: MediaItem = {
+        id: 'media-' + Date.now(),
+        url: dataUrl,
+        title: title,
+        category: uploadCategory,
+        source: 'upload',
+        addedAt: new Date().toISOString().split('T')[0],
       };
-      img.onerror = () => setIsProcessing(false);
-      img.src = event.target?.result as string;
-    };
 
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      const updated = [newItem, ...mediaLibrary];
+      onUpdateMediaLibrary(updated);
+      setUploadTitle('');
+      setActiveSubTab('gallery');
+
+      if (isPickerMode && onSelectImage) {
+        onSelectImage(dataUrl);
+      }
+    } catch (err) {
+      console.warn('Could not process uploaded image:', err);
+    } finally {
+      setIsProcessing(false);
+      e.target.value = '';
+    }
   };
 
   // Filtered media items

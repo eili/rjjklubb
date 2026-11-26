@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Link as LinkIcon, X, Image as ImageIcon, Sparkles, Check, Compass } from 'lucide-react';
+import { Upload, Link as LinkIcon, X, Image as ImageIcon, Sparkles, Check, Compass, AlertCircle } from 'lucide-react';
 import { MediaItem } from '../types';
 import { initialMediaLibrary } from '../data/initialData';
 import { MediaGallery } from './MediaGallery';
+import { compressImageFile, formatDataUrlSizeKb } from '../utils/imageCompression';
 
 interface ImageInputProps {
   label: string;
@@ -27,56 +28,29 @@ export const ImageInput: React.FC<ImageInputProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
 
-  // Resize and compress image using HTML Canvas
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Resize and compress image adaptively
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsProcessing(true);
-    const reader = new FileReader();
-
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const MAX_WIDTH = 1200;
-        const MAX_HEIGHT = 1200;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height = Math.round((height * MAX_WIDTH) / width);
-            width = MAX_WIDTH;
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width = Math.round((width * MAX_HEIGHT) / height);
-            height = MAX_HEIGHT;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          onChange(compressedDataUrl);
-        }
-        setIsProcessing(false);
-      };
-      img.onerror = () => {
-        setIsProcessing(false);
-      };
-      img.src = event.target?.result as string;
-    };
-
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    setUploadError('');
+    try {
+      const compressedDataUrl = await compressImageFile(file, {
+        maxDimension: 1000,
+        maxDataUrlLength: 220_000,
+      });
+      onChange(compressedDataUrl);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Kunne ikke behandle bildefilen. Prøv et annet bilde (JPG/PNG).');
+    } finally {
+      setIsProcessing(false);
+      e.target.value = '';
+    }
   };
 
   const getAspectClass = () => {
@@ -99,10 +73,19 @@ export const ImageInput: React.FC<ImageInputProps> = ({
         </label>
         {value && (
           <span className="text-[10px] font-mono text-stone-500">
-            {value.startsWith('data:') ? 'Opplastet bilde' : 'Ekstern / Unsplash'}
+            {value.startsWith('data:')
+              ? `Opplastet bilde (${formatDataUrlSizeKb(value)} KB)`
+              : 'Ekstern / Unsplash'}
           </span>
         )}
       </div>
+
+      {uploadError && (
+        <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[11px] flex items-center gap-1.5">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{uploadError}</span>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row gap-3 items-start">
         {/* Thumbnail Preview */}

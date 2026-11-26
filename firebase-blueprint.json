@@ -234,6 +234,47 @@
         }
       },
       "required": ["email", "name", "role", "status", "invitedByUid", "invitedByEmail", "createdAt"]
+    },
+    "CampPhoto": {
+      "title": "CampPhoto",
+      "description": "Individual summer camp gallery photo stored in its own document so large uploaded images never hit the 1MB clubData limit",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Photo document ID"
+        },
+        "url": {
+          "type": "string",
+          "description": "Image URL or compressed base64 data URL"
+        },
+        "title": {
+          "type": "string",
+          "description": "Photo title"
+        },
+        "caption": {
+          "type": "string",
+          "description": "Photo caption or description"
+        },
+        "year": {
+          "type": "number",
+          "description": "Year of the summer camp"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["trening", "gradering", "sosialt", "soke"],
+          "description": "Gallery category"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when photo was added"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when photo was updated"
+        }
+      },
+      "required": ["id", "url", "title", "caption", "year", "category"]
     }
   },
   "firestore": {
@@ -242,6 +283,12 @@
         "$ref": "#/entities/ClubData"
       },
       "description": "Main club public content and configuration document"
+    },
+    "/campPhotos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/CampPhoto"
+      },
+      "description": "Summer camp gallery photos stored individually for reliable uploads"
     },
     "/trialBookings/{bookingId}": {
       "schema": {

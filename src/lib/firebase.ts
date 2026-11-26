@@ -42,6 +42,7 @@ import {
   TrialBooking,
   AdminUser,
   AdminInvite,
+  CampPhoto,
 } from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'eivind1966@gmail.com';
@@ -435,24 +436,137 @@ export function subscribeToClubData(
   );
 }
 
-// Save complete or partial club data to Firestore (requires verified admin)
-export async function saveClubDataToFirestore(data: Partial<FullClubData>): Promise<boolean> {
+export interface SaveResult {
+  success: boolean;
+  error?: string;
+}
+
+// ==========================================
+// SUMMER CAMP PHOTOS (INDIVIDUAL DOCS)
+// ==========================================
+
+export function subscribeToCampPhotos(
+  onData: (photos: CampPhoto[]) => void,
+  onError?: (err: any) => void
+) {
+  const colRef = collection(db, 'campPhotos');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const photos: CampPhoto[] = [];
+      snap.forEach((d) => {
+        photos.push({ ...(d.data() as CampPhoto), id: d.id });
+      });
+      photos.sort((a, b) => (b.id || '').localeCompare(a.id || ''));
+      onData(photos);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'campPhotos');
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function saveCampPhotoToFirestore(photo: CampPhoto): Promise<SaveResult> {
+  const safeId = (photo.id || `photo_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `campPhotos/${safeId}`;
   try {
-    const docRef = doc(db, 'clubData', 'main');
-    await setDoc(
-      docRef,
-      {
-        ...data,
-        updatedAt: new Date().toISOString(),
-        updatedBy: (auth.currentUser?.email || 'admin').slice(0, 150),
-      },
-      { merge: true }
-    );
+    if (!photo.url) {
+      return { success: false, error: 'Mangler bilde-URL eller opplastet bilde.' };
+    }
+    if (photo.url.length > 900_000) {
+      return {
+        success: false,
+        error: 'Bildet er for stort selv etter komprimering (maks ~900 KB). Prøv et mindre bilde.',
+      };
+    }
+
+    const now = new Date().toISOString();
+    const docPayload = {
+      id: safeId,
+      url: photo.url,
+      title: (photo.title || 'Sommerleir').trim().slice(0, 200),
+      caption: (photo.caption || '').trim().slice(0, 1000),
+      year: Math.min(2100, Math.max(1990, Math.round(Number(photo.year) || 2026))),
+      category: (['trening', 'gradering', 'sosialt', 'soke'].includes(photo.category)
+        ? photo.category
+        : 'trening') as CampPhoto['category'],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await setDoc(doc(db, 'campPhotos', safeId), docPayload);
+    return { success: true };
+  } catch (error: any) {
+    const info = handleFirestoreError(error, OperationType.WRITE, path);
+    return { success: false, error: info.error };
+  }
+}
+
+export async function deleteCampPhotoFromFirestore(photoId: string): Promise<boolean> {
+  const safeId = photoId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `campPhotos/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'campPhotos', safeId));
     return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, CLUB_DATA_DOC_PATH);
+    handleFirestoreError(error, OperationType.DELETE, path);
     return false;
   }
+}
+
+// Save complete or partial club data to Firestore (requires verified admin)
+export async function saveClubDataWithResult(data: Partial<FullClubData>): Promise<SaveResult> {
+  try {
+    let payloadData: Partial<FullClubData> = { ...data };
+
+    // Offload any uploaded base64 data-URL camp photos into /campPhotos so /clubData/main never exceeds 1 MB
+    if (payloadData.summerCamp && Array.isArray(payloadData.summerCamp.gallery)) {
+      const dataPhotos = payloadData.summerCamp.gallery.filter((p) => p.url?.startsWith('data:'));
+      for (const p of dataPhotos) {
+        const res = await saveCampPhotoToFirestore(p);
+        if (!res.success) {
+          return res;
+        }
+      }
+      payloadData = {
+        ...payloadData,
+        summerCamp: {
+          ...payloadData.summerCamp,
+          gallery: payloadData.summerCamp.gallery.filter((p) => !p.url?.startsWith('data:')),
+        },
+      };
+    }
+
+    const docPayload = {
+      ...payloadData,
+      updatedAt: new Date().toISOString(),
+      updatedBy: (auth.currentUser?.email || 'admin').slice(0, 150),
+    };
+
+    // Guard against Firestore's 1 MiB (1,048,576 bytes) document limit
+    const estimatedBytes = new Blob([JSON.stringify(docPayload)]).size;
+    if (estimatedBytes > 980_000) {
+      return {
+        success: false,
+        error: `Dataene er for store for ett Firestore-dokument (${Math.round(
+          estimatedBytes / 1024
+        )} KB av maks ~980 KB). Fjern noen opplastede bilder fra «Galleri»-fanen eller bruk eksterne bildelenker.`,
+      };
+    }
+
+    const docRef = doc(db, 'clubData', 'main');
+    await setDoc(docRef, docPayload, { merge: true });
+    return { success: true };
+  } catch (error) {
+    const info = handleFirestoreError(error, OperationType.WRITE, CLUB_DATA_DOC_PATH);
+    return { success: false, error: info.error };
+  }
+}
+
+export async function saveClubDataToFirestore(data: Partial<FullClubData>): Promise<boolean> {
+  const res = await saveClubDataWithResult(data);
+  return res.success;
 }
 
 // Fetch current cloud data directly from Firestore on demand

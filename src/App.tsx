@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
-import { PageTab, ClubConfig, Instructor, SummerCampInfo, TrainingClass, VippsProduct, SiteContent, MediaItem } from './types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { PageTab, ClubConfig, Instructor, SummerCampInfo, TrainingClass, VippsProduct, SiteContent, MediaItem, CampPhoto } from './types';
 import clubLogo from './assets/rjjk-logo.png';
 import { 
   initialClubConfig, 
@@ -34,6 +34,7 @@ import { TrialBookingModal } from './components/TrialBookingModal';
 import { 
   testConnection, 
   subscribeToClubData, 
+  subscribeToCampPhotos,
   saveClubDataToFirestore,
   FullClubData
 } from './lib/firebase';
@@ -239,15 +240,32 @@ export default function App() {
   } = useTrialBookings(isAdmin);
 
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
+  const [cloudCampPhotos, setCloudCampPhotos] = useState<CampPhoto[]>([]);
 
   // Modal states
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isTrialOpen, setIsTrialOpen] = useState(false);
   const [activeVippsProduct, setActiveVippsProduct] = useState<VippsProduct | null>(null);
 
+  const effectiveSummerCamp = useMemo<SummerCampInfo>(() => {
+    const map = new Map<string, CampPhoto>();
+    cloudCampPhotos.forEach((p) => map.set(p.id, p));
+    (summerCamp.gallery || []).forEach((p) => {
+      if (!map.has(p.id)) map.set(p.id, p);
+    });
+    return {
+      ...summerCamp,
+      gallery: Array.from(map.values()),
+    };
+  }, [cloudCampPhotos, summerCamp]);
+
   // Real-time Firestore sync & connectivity test on initial boot
   useEffect(() => {
     testConnection();
+
+    const unsubscribeCampPhotos = subscribeToCampPhotos((photos) => {
+      setCloudCampPhotos(photos);
+    });
 
     const unsubscribe = subscribeToClubData((cloudData) => {
       let needsCloudMigration = false;
@@ -307,32 +325,46 @@ export default function App() {
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      unsubscribeCampPhotos();
+    };
   }, []);
+
+  const safeSetLocalStorage = (key: string, val: unknown) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+    } catch {
+      // Ignore QuotaExceededError when base64 media is stored in Firestore
+    }
+  };
 
   // Sync to local storage
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_club_config', JSON.stringify(clubConfig));
+    safeSetLocalStorage('risor_jujutsu_club_config', clubConfig);
   }, [clubConfig]);
 
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_instructors', JSON.stringify(instructors));
+    safeSetLocalStorage('risor_jujutsu_instructors', instructors);
   }, [instructors]);
 
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_summer_camp', JSON.stringify(summerCamp));
+    safeSetLocalStorage('risor_jujutsu_summer_camp', {
+      ...summerCamp,
+      gallery: (summerCamp.gallery || []).filter((p) => !p.url?.startsWith('data:')),
+    });
   }, [summerCamp]);
 
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_classes', JSON.stringify(classes));
+    safeSetLocalStorage('risor_jujutsu_classes', classes);
   }, [classes]);
 
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_site_content', JSON.stringify(siteContent));
+    safeSetLocalStorage('risor_jujutsu_site_content', siteContent);
   }, [siteContent]);
 
   useEffect(() => {
-    localStorage.setItem('risor_jujutsu_media_library', JSON.stringify(mediaLibrary));
+    safeSetLocalStorage('risor_jujutsu_media_library', mediaLibrary);
   }, [mediaLibrary]);
 
   const handleResetDefaults = () => {
@@ -592,7 +624,7 @@ export default function App() {
 
         {currentTab === 'sommerleir' && (
           <SummerCampSection
-            camp={summerCamp}
+            camp={effectiveSummerCamp}
             clubConfig={clubConfig}
             onOpenAdmin={handleOpenAdmin}
             onPayVipps={handleOpenVippsCheckout}
@@ -656,7 +688,7 @@ export default function App() {
         onClose={() => setIsAdminOpen(false)}
         clubConfig={clubConfig}
         onUpdateClubConfig={setClubConfig}
-        summerCamp={summerCamp}
+        summerCamp={effectiveSummerCamp}
         onUpdateSummerCamp={setSummerCamp}
         instructors={instructors}
         onUpdateInstructors={setInstructors}

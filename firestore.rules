@@ -121,12 +121,34 @@ service cloud.firestore {
         && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 60));
     }
 
+    // Validation for Summer Camp Photos (stored individually to avoid 1MB clubData limit)
+    function isValidCampPhoto(data) {
+      return data.keys().hasAll(['id', 'url', 'title', 'caption', 'year', 'category'])
+        && data.keys().hasOnly(['id', 'url', 'title', 'caption', 'year', 'category', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.url is string && data.url.size() > 0 && data.url.size() <= 900000
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.caption is string && data.caption.size() <= 1000
+        && data.year is number && data.year >= 1990 && data.year <= 2100
+        && data.category in ['trening', 'gradering', 'sosialt', 'soke']
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
+    }
+
     // 1. Club Data: Public can read single document /clubData/main. Only verified admins can write.
     match /clubData/{documentId} {
       allow get: if isValidId(documentId);
       allow list: if false;
       allow create, update: if isValidId(documentId) && isAdmin() && isValidClubData(incoming());
       allow delete: if isValidId(documentId) && isAdmin();
+    }
+
+    // 1b. Summer Camp Photos: Publicly viewable gallery, only verified admins can create/edit/delete.
+    match /campPhotos/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if true;
+      allow create, update: if isValidId(photoId) && isAdmin() && isValidCampPhoto(incoming());
+      allow delete: if isValidId(photoId) && isAdmin();
     }
 
     // 2. Trial Bookings: Any visitor can create a pending request. Only verified admins can read/manage.
