@@ -295,12 +295,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setEditingInstData({ ...inst });
   };
 
-  const handleSaveEditedInstructor = () => {
+  const handleSaveEditedInstructor = async () => {
     if (!editingInstData) return;
+    setSaveError('');
     const updated = tempInstructors.map((i) => (i.id === editingInstData.id ? editingInstData : i));
     setTempInstructors(updated);
     onUpdateInstructors(updated);
-    saveClubDataToFirestore({
+    const res = await saveClubDataWithResult({
       clubConfig: tempConfig,
       siteContent: tempSiteContent,
       instructors: updated,
@@ -308,9 +309,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       classes: classes,
       mediaLibrary: tempMediaLibrary,
     });
-    setEditingInstId(null);
-    setEditingInstData(null);
-    triggerSaveToast();
+    if (res.success) {
+      setEditingInstId(null);
+      setEditingInstData(null);
+      triggerSaveToast();
+    } else {
+      setSaveError(res.error || 'Kunne ikke lagre instruktørendringen til skyen.');
+    }
   };
 
   const handleCancelEditInstructor = () => {
@@ -431,8 +436,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
-  const handleAddInstructor = () => {
+  const handleAddInstructor = async () => {
     if (!newInst.name) return;
+    setSaveError('');
     const created: Instructor = {
       id: 'inst-' + Date.now(),
       name: newInst.name,
@@ -449,15 +455,40 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     onUpdateInstructors(updated);
     setShowAddInst(false);
     setNewInst({ name: '', title: 'Sensei', rank: '1. Dan', experienceYears: 8, role: 'Instruktør', bio: '', specialties: ['Kast'] });
-    triggerSaveToast();
+    const res = await saveClubDataWithResult({
+      clubConfig: tempConfig,
+      siteContent: tempSiteContent,
+      instructors: updated,
+      summerCamp: tempCamp,
+      classes: classes,
+      mediaLibrary: tempMediaLibrary,
+    });
+    if (res.success) {
+      triggerSaveToast();
+    } else {
+      setSaveError(res.error || 'Kunne ikke lagre ny instruktør til skyen.');
+    }
   };
 
-  const handleDeleteInstructor = (id: string) => {
+  const handleDeleteInstructor = async (id: string) => {
     if (confirm('Er du sikker på at du vil fjerne denne instruktøren?')) {
+      setSaveError('');
       const updated = tempInstructors.filter((i) => i.id !== id);
       setTempInstructors(updated);
       onUpdateInstructors(updated);
-      triggerSaveToast();
+      const res = await saveClubDataWithResult({
+        clubConfig: tempConfig,
+        siteContent: tempSiteContent,
+        instructors: updated,
+        summerCamp: tempCamp,
+        classes: classes,
+        mediaLibrary: tempMediaLibrary,
+      });
+      if (res.success) {
+        triggerSaveToast();
+      } else {
+        setSaveError(res.error || 'Kunne ikke oppdatere instruktørlisten i skyen.');
+      }
     }
   };
 
@@ -900,6 +931,20 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     mediaLibrary={tempMediaLibrary}
                     onUpdateMediaLibrary={setTempMediaLibrary}
                   />
+
+                  {/* Forside Kittel Card Image */}
+                  <ImageInput
+                    label="Bilde av Klubbleder (Kittel-kort på Forsiden)"
+                    value={tempSiteContent.hero.kittelCardImage}
+                    onChange={(val) => setTempSiteContent({
+                      ...tempSiteContent,
+                      hero: { ...tempSiteContent.hero, kittelCardImage: val }
+                    })}
+                    aspectRatio="portrait"
+                    helperText="Vises i klubbleder-kortet øverst og i Kittel Gjernes-seksjonen på forsiden."
+                    mediaLibrary={tempMediaLibrary}
+                    onUpdateMediaLibrary={setTempMediaLibrary}
+                  />
                 </div>
               )}
 
@@ -965,6 +1010,20 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:border-amber-500"
                     />
                   </div>
+
+                  {/* About Ju Jitsu Image */}
+                  <ImageInput
+                    label="Bilde til «Hva er Ju Jutsu?»-siden"
+                    value={tempSiteContent.aboutJuJitsu.image}
+                    onChange={(val) => setTempSiteContent({
+                      ...tempSiteContent,
+                      aboutJuJitsu: { ...tempSiteContent.aboutJuJitsu, image: val }
+                    })}
+                    aspectRatio="video"
+                    helperText="Vises på «Hva er Ju Jutsu?»-siden sammen med introduksjonen."
+                    mediaLibrary={tempMediaLibrary}
+                    onUpdateMediaLibrary={setTempMediaLibrary}
+                  />
                 </div>
               )}
 
@@ -1039,9 +1098,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             <div className="space-y-4">
               <MediaGallery
                 mediaLibrary={tempMediaLibrary}
-                onUpdateMediaLibrary={(items) => {
+                onUpdateMediaLibrary={async (items) => {
+                  setSaveError('');
                   setTempMediaLibrary(items);
                   if (onUpdateMediaLibrary) onUpdateMediaLibrary(items);
+                  const res = await saveClubDataWithResult({
+                    clubConfig: tempConfig,
+                    siteContent: tempSiteContent,
+                    instructors: tempInstructors,
+                    summerCamp: tempCamp,
+                    classes: classes,
+                    mediaLibrary: items,
+                  });
+                  if (res.success) {
+                    triggerSaveToast();
+                  } else {
+                    setSaveError(res.error || 'Kunne ikke lagre bildegalleriet til skyen.');
+                  }
                 }}
               />
             </div>
@@ -1244,7 +1317,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   >
                     <div className="flex items-center gap-3">
                       <img
-                        src={inst.image}
+                        src={
+                          inst.image && !inst.image.startsWith('firestore-image://')
+                            ? inst.image
+                            : 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=400&q=80'
+                        }
                         alt={inst.name}
                         className="w-14 h-14 rounded-xl object-cover border border-stone-300 shadow-sm"
                       />

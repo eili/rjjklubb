@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Instructor, ClubConfig, PageTab } from '../types';
+import { Instructor, ClubConfig, PageTab, MediaItem } from '../types';
+import { ImageInput } from './ImageInput';
 import { 
   Users, 
   Award, 
@@ -20,10 +21,22 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
+const FALLBACK_INSTRUCTOR_IMAGE =
+  'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=1000&q=80';
+
+function safeInstructorImg(url?: string): string {
+  if (!url || url.startsWith('firestore-image://')) return FALLBACK_INSTRUCTOR_IMAGE;
+  return url;
+}
+
 interface InstructorsSectionProps {
   instructors: Instructor[];
   clubConfig: ClubConfig;
   onUpdateInstructors: (instructors: Instructor[]) => void;
+  onSaveInstructorsToCloud?: (instructors: Instructor[]) => Promise<{ success: boolean; error?: string }>;
+  isAdmin?: boolean;
+  mediaLibrary?: MediaItem[];
+  onUpdateMediaLibrary?: (items: MediaItem[]) => void;
   onOpenAdmin: () => void;
   onSelectTab: (tab: PageTab) => void;
   onOpenTrial: () => void;
@@ -33,6 +46,10 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
   instructors,
   clubConfig,
   onUpdateInstructors,
+  onSaveInstructorsToCloud,
+  isAdmin = false,
+  mediaLibrary,
+  onUpdateMediaLibrary,
   onOpenAdmin,
   onSelectTab,
   onOpenTrial,
@@ -41,6 +58,8 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
   const [filterRole, setFilterRole] = useState<'alle' | 'hoved' | 'gjest' | 'barn'>('alle');
   const [isEditing, setIsEditing] = useState(false);
   const [editingInstructor, setEditingInstructor] = useState<Instructor | null>(null);
+  const [saveError, setSaveError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   // Selected instructor object
   const selectedInstructor = instructors.find((i) => i.id === selectedInstructorId) || null;
@@ -69,12 +88,27 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
     return true;
   });
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingInstructor) return;
+    setSaveError('');
 
     const updated = instructors.map((i) => (i.id === editingInstructor.id ? editingInstructor : i));
     onUpdateInstructors(updated);
+
+    if (onSaveInstructorsToCloud) {
+      setIsSaving(true);
+      try {
+        const res = await onSaveInstructorsToCloud(updated);
+        if (!res.success) {
+          setSaveError(res.error || 'Kunne ikke lagre endringen til skyen.');
+          return;
+        }
+      } finally {
+        setIsSaving(false);
+      }
+    }
+
     setIsEditing(false);
     setEditingInstructor(null);
   };
@@ -171,7 +205,7 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
                 {/* Photo Header */}
                 <div className="relative h-72 sm:h-80 bg-stone-900 overflow-hidden">
                   <img
-                    src={inst.image}
+                    src={safeInstructorImg(inst.image)}
                     alt={inst.name}
                     className="w-full h-full object-cover object-top filter contrast-105 group-hover:scale-105 transition-transform duration-700"
                   />
@@ -255,17 +289,20 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
                 </button>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setEditingInstructor({ ...inst });
-                      setIsEditing(true);
-                    }}
-                    className="p-2 text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 rounded-lg transition-colors text-xs flex items-center gap-1"
-                    title="Rediger instruktør"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Rediger</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => {
+                        setSaveError('');
+                        setEditingInstructor({ ...inst });
+                        setIsEditing(true);
+                      }}
+                      className="p-2 text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 rounded-lg transition-colors text-xs flex items-center gap-1 cursor-pointer"
+                      title="Rediger instruktør"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Rediger</span>
+                    </button>
+                  )}
                   <button
                     onClick={onOpenTrial}
                     className="px-3 py-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer"
@@ -327,7 +364,7 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
             {/* Header Hero Image */}
             <div className="relative h-64 sm:h-72 bg-stone-900 shrink-0">
               <img
-                src={selectedInstructor.image}
+                src={safeInstructorImg(selectedInstructor.image)}
                 alt={selectedInstructor.name}
                 className="w-full h-full object-cover object-top"
               />
@@ -550,16 +587,14 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-stone-700 mb-1">Bilde URL (profesjonelt bilde)</label>
-                <input
-                  type="url"
-                  required
-                  value={editingInstructor.image}
-                  onChange={(e) => setEditingInstructor({ ...editingInstructor, image: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-xl"
-                />
-              </div>
+              <ImageInput
+                label="Instruktørbilde (Last opp, velg fra galleri eller lim inn URL)"
+                value={editingInstructor.image}
+                onChange={(url) => setEditingInstructor({ ...editingInstructor, image: url })}
+                aspectRatio="square"
+                mediaLibrary={mediaLibrary}
+                onUpdateMediaLibrary={onUpdateMediaLibrary}
+              />
 
               <div>
                 <label className="block text-[11px] font-bold text-stone-700 mb-1">Biografi</label>
@@ -582,6 +617,12 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
                 />
               </div>
 
+              {saveError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {saveError}
+                </div>
+              )}
+
               <div className="pt-2 flex justify-end gap-2 border-t">
                 <button
                   type="button"
@@ -592,9 +633,10 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold rounded-xl"
+                  disabled={isSaving}
+                  className="px-5 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold rounded-xl disabled:opacity-50"
                 >
-                  Lagre endringer
+                  {isSaving ? 'Lagrer...' : 'Lagre endringer'}
                 </button>
               </div>
             </form>

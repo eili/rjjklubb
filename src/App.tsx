@@ -35,7 +35,10 @@ import {
   testConnection, 
   subscribeToClubData, 
   subscribeToCampPhotos,
+  subscribeToClubImages,
+  resolveClubImageUrl,
   saveClubDataToFirestore,
+  saveClubDataWithResult,
   FullClubData
 } from './lib/firebase';
 import { useAuth } from './hooks/useAuth';
@@ -241,6 +244,7 @@ export default function App() {
 
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [cloudCampPhotos, setCloudCampPhotos] = useState<CampPhoto[]>([]);
+  const [cloudClubImages, setCloudClubImages] = useState<Record<string, string>>({});
 
   // Modal states
   const [isAdminOpen, setIsAdminOpen] = useState(false);
@@ -259,12 +263,65 @@ export default function App() {
     };
   }, [cloudCampPhotos, summerCamp]);
 
+  const effectiveSiteContent = useMemo<SiteContent>(() => ({
+    ...siteContent,
+    hero: {
+      ...siteContent.hero,
+      bgImage: resolveClubImageUrl(siteContent.hero?.bgImage, cloudClubImages),
+      kittelCardImage: resolveClubImageUrl(siteContent.hero?.kittelCardImage, cloudClubImages),
+    },
+    aboutJuJitsu: {
+      ...siteContent.aboutJuJitsu,
+      image: resolveClubImageUrl(siteContent.aboutJuJitsu?.image, cloudClubImages),
+    },
+    sokeYamaue: {
+      ...siteContent.sokeYamaue,
+      image: resolveClubImageUrl(siteContent.sokeYamaue?.image, cloudClubImages),
+    },
+  }), [siteContent, cloudClubImages]);
+
+  const effectiveInstructors = useMemo<Instructor[]>(() => {
+    return instructors.map((inst) => ({
+      ...inst,
+      image: resolveClubImageUrl(inst.image, cloudClubImages),
+    }));
+  }, [instructors, cloudClubImages]);
+
+  const effectiveMediaLibrary = useMemo<MediaItem[]>(() => {
+    return mediaLibrary.map((item) => ({
+      ...item,
+      url: resolveClubImageUrl(item.url, cloudClubImages),
+    }));
+  }, [mediaLibrary, cloudClubImages]);
+
+  const effectiveKittelImage = useMemo<string>(() => {
+    const cardImg = effectiveSiteContent.hero?.kittelCardImage;
+    const defaultCardImg = initialSiteContent.hero.kittelCardImage;
+    const kittelInst = effectiveInstructors.find((i) => i.id === 'kittel-gjernes');
+    const fallback = 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=800&q=80';
+
+    if (cardImg && !cardImg.startsWith('firestore-image://') && cardImg !== defaultCardImg) {
+      return cardImg;
+    }
+    if (kittelInst?.image && !kittelInst.image.startsWith('firestore-image://') && kittelInst.image !== initialInstructors[1]?.image) {
+      return kittelInst.image;
+    }
+    if (cardImg && !cardImg.startsWith('firestore-image://')) {
+      return cardImg;
+    }
+    return fallback;
+  }, [effectiveSiteContent, effectiveInstructors]);
+
   // Real-time Firestore sync & connectivity test on initial boot
   useEffect(() => {
     testConnection();
 
     const unsubscribeCampPhotos = subscribeToCampPhotos((photos) => {
       setCloudCampPhotos(photos);
+    });
+
+    const unsubscribeClubImages = subscribeToClubImages((images) => {
+      setCloudClubImages(images);
     });
 
     const unsubscribe = subscribeToClubData((cloudData) => {
@@ -328,6 +385,7 @@ export default function App() {
     return () => {
       unsubscribe();
       unsubscribeCampPhotos();
+      unsubscribeClubImages();
     };
   }, []);
 
@@ -436,7 +494,8 @@ export default function App() {
           <div>
             <HeroSection
               clubConfig={clubConfig}
-              siteContent={siteContent}
+              siteContent={effectiveSiteContent}
+              kittelCardImage={effectiveKittelImage}
               onSelectTab={setCurrentTab}
               onOpenTrial={() => setIsTrialOpen(true)}
             />
@@ -530,7 +589,7 @@ export default function App() {
                   <div className="md:col-span-5 relative">
                     <div className="relative rounded-2xl overflow-hidden aspect-[4/5] bg-stone-900 border border-stone-200 shadow-md group">
                       <img
-                        src="https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=800&q=80"
+                        src={effectiveKittelImage}
                         alt="Kittel Gjernes - Klubbleder"
                         className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                       />
@@ -597,7 +656,7 @@ export default function App() {
 
         {currentTab === 'tradisjon' && (
           <AboutJuJitsu
-            siteContent={siteContent}
+            siteContent={effectiveSiteContent}
             onSelectTab={setCurrentTab}
             onOpenTrial={() => setIsTrialOpen(true)}
           />
@@ -606,7 +665,7 @@ export default function App() {
         {currentTab === 'soke-yamaue' && (
           <SokeYamaue
             clubConfig={clubConfig}
-            siteContent={siteContent}
+            siteContent={effectiveSiteContent}
             onSelectTab={setCurrentTab}
             onOpenTrial={() => setIsTrialOpen(true)}
           />
@@ -615,7 +674,7 @@ export default function App() {
         {currentTab === 'treningstider' && (
           <ScheduleSection
             classes={classes}
-            instructors={instructors}
+            instructors={effectiveInstructors}
             onUpdateClasses={setClasses}
             onSelectTab={setCurrentTab}
             onOpenTrial={() => setIsTrialOpen(true)}
@@ -650,9 +709,22 @@ export default function App() {
 
         {currentTab === 'instruktorer' && (
           <InstructorsSection
-            instructors={instructors}
+            instructors={effectiveInstructors}
             clubConfig={clubConfig}
             onUpdateInstructors={setInstructors}
+            onSaveInstructorsToCloud={(updated) =>
+              saveClubDataWithResult({
+                clubConfig,
+                siteContent: effectiveSiteContent,
+                instructors: updated,
+                summerCamp: effectiveSummerCamp,
+                classes,
+                mediaLibrary: effectiveMediaLibrary,
+              })
+            }
+            isAdmin={isAdmin}
+            mediaLibrary={effectiveMediaLibrary}
+            onUpdateMediaLibrary={setMediaLibrary}
             onOpenAdmin={handleOpenAdmin}
             onSelectTab={setCurrentTab}
             onOpenTrial={() => setIsTrialOpen(true)}
@@ -690,7 +762,7 @@ export default function App() {
         onUpdateClubConfig={setClubConfig}
         summerCamp={effectiveSummerCamp}
         onUpdateSummerCamp={setSummerCamp}
-        instructors={instructors}
+        instructors={effectiveInstructors}
         onUpdateInstructors={setInstructors}
         classes={classes}
         onUpdateClasses={setClasses}
@@ -698,9 +770,9 @@ export default function App() {
         onLogout={handleAdminLogout}
         currentUser={user}
         adminRole={adminRole}
-        siteContent={siteContent}
+        siteContent={effectiveSiteContent}
         onUpdateSiteContent={setSiteContent}
-        mediaLibrary={mediaLibrary}
+        mediaLibrary={effectiveMediaLibrary}
         onUpdateMediaLibrary={setMediaLibrary}
         members={members}
         onAddMember={addMember}

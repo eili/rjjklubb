@@ -27,7 +27,10 @@ export const SokeYamaue: React.FC<SokeYamaueProps> = ({
   onOpenTrial,
 }) => {
   const sokeData = siteContent?.sokeYamaue;
-  const sokeImg = sokeData?.image || 'https://images.unsplash.com/photo-1555597673-b21d5c935865?auto=format&fit=crop&w=800&q=80';
+  const sokeImg =
+    sokeData?.image && !sokeData.image.startsWith('firestore-image://')
+      ? sokeData.image
+      : 'https://images.unsplash.com/photo-1555597673-b21d5c935865?auto=format&fit=crop&w=800&q=80';
   const sokeTitle = sokeData?.title || 'Vår Stilart & Soke Yamaue';
   const sokeIntro = sokeData?.intro || `${clubConfig.clubName} i Risør er stolt tilknyttet og veiledet direkte av stormester ${clubConfig.sokeName} (Soke er tittelen som stilartsoverhode), lokalisert i ${clubConfig.sokeCity}. Her kan du lese om historien, stilartens særpreg og vår ubrutte linje til stormesteren.`;
 

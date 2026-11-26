@@ -25,6 +25,10 @@ export const AboutJuJitsu: React.FC<AboutJuJitsuProps> = ({
   onOpenTrial 
 }) => {
   const aboutData = siteContent?.aboutJuJitsu;
+  const aboutImg =
+    aboutData?.image && !aboutData.image.startsWith('firestore-image://')
+      ? aboutData.image
+      : 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=1200&q=80';
   const [activeCategory, setActiveCategory] = useState<'prinsipper' | 'teknikker' | 'historie' | 'forskjell'>('prinsipper');
 
   const techniqueCategories = [
@@ -126,8 +130,19 @@ export const AboutJuJitsu: React.FC<AboutJuJitsuProps> = ({
             </blockquote>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-stone-700 leading-relaxed">
-            <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-stone-700 leading-relaxed items-start">
+            <div className="space-y-4">
+              <div className="relative rounded-2xl overflow-hidden aspect-[16/10] bg-stone-900 border border-stone-200 shadow-sm">
+                <img
+                  src={aboutImg}
+                  alt={aboutData?.title || 'Ju Jutsu trening i Risørhallen'}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-stone-950/60 via-transparent to-transparent" />
+                <span className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-stone-950/80 text-amber-400 text-[10px] font-bold uppercase tracking-wider border border-stone-800">
+                  Risørhallen • Goho & Juho
+                </span>
+              </div>
               <p>
                 {aboutData?.historyText ||
                   'Risør Ju Jutsu klubb er for alle som har lyst til å trene kampsport. Vi skaper mestring for liten og stor. Hos oss vil du lære å forsvare deg mot håndleddsgrep, strupetak, hodelåser, slag og spark.'}

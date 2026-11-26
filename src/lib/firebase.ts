@@ -515,12 +515,165 @@ export async function deleteCampPhotoFromFirestore(photoId: string): Promise<boo
   }
 }
 
+// ==========================================
+// OFF-LOADED SITE IMAGES (/clubImages)
+// ==========================================
+
+export const FIRESTORE_IMAGE_PREFIX = 'firestore-image://';
+
+let cachedClubImages: Record<string, string> = {};
+
+function sanitizeImageId(rawId: string): string {
+  const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return cleaned || `img_${Date.now()}`;
+}
+
+export function resolveClubImageUrl(
+  url: string | undefined,
+  imageMap: Record<string, string>
+): string {
+  if (!url) return '';
+  if (!url.startsWith(FIRESTORE_IMAGE_PREFIX)) return url;
+  const imageId = url.slice(FIRESTORE_IMAGE_PREFIX.length);
+  return imageMap[imageId] || url;
+}
+
+export function subscribeToClubImages(
+  onData: (images: Record<string, string>) => void,
+  onError?: (err: any) => void
+) {
+  const colRef = collection(db, 'clubImages');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const map: Record<string, string> = {};
+      snap.forEach((d) => {
+        const data = d.data() as { id?: string; url?: string };
+        if (data?.url) {
+          map[d.id] = data.url;
+        }
+      });
+      cachedClubImages = { ...cachedClubImages, ...map };
+      onData(map);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'clubImages');
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function saveClubImageToFirestore(
+  imageId: string,
+  url: string,
+  label?: string
+): Promise<SaveResult> {
+  const safeId = sanitizeImageId(imageId);
+  const path = `clubImages/${safeId}`;
+  try {
+    if (!url) {
+      return { success: false, error: 'Mangler bildedata.' };
+    }
+    if (url.length > 900_000) {
+      return {
+        success: false,
+        error: 'Bildet er for stort selv etter komprimering (maks ~900 KB). Prøv et mindre bilde.',
+      };
+    }
+
+    const docPayload = {
+      id: safeId,
+      url,
+      label: (label || '').trim().slice(0, 200),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await setDoc(doc(db, 'clubImages', safeId), docPayload);
+    cachedClubImages[safeId] = url;
+    return { success: true };
+  } catch (error) {
+    const info = handleFirestoreError(error, OperationType.WRITE, path);
+    return { success: false, error: info.error };
+  }
+}
+
+async function offloadDataUrl(
+  preferredId: string,
+  url: string | undefined,
+  label: string
+): Promise<{ success: boolean; value: string; error?: string }> {
+  if (!url) return { success: true, value: '' };
+  if (!url.startsWith('data:')) return { success: true, value: url };
+
+  const safeId = sanitizeImageId(preferredId);
+  if (cachedClubImages[safeId] === url) {
+    return { success: true, value: `${FIRESTORE_IMAGE_PREFIX}${safeId}` };
+  }
+
+  const res = await saveClubImageToFirestore(safeId, url, label);
+  if (!res.success) {
+    return { success: false, value: url, error: res.error };
+  }
+  return { success: true, value: `${FIRESTORE_IMAGE_PREFIX}${safeId}` };
+}
+
 // Save complete or partial club data to Firestore (requires verified admin)
 export async function saveClubDataWithResult(data: Partial<FullClubData>): Promise<SaveResult> {
   try {
     let payloadData: Partial<FullClubData> = { ...data };
 
-    // Offload any uploaded base64 data-URL camp photos into /campPhotos so /clubData/main never exceeds 1 MB
+    // 1. Offload uploaded data-URL images inside siteContent into /clubImages
+    if (payloadData.siteContent) {
+      const sc = payloadData.siteContent;
+      const nextSc: SiteContent = {
+        ...sc,
+        hero: { ...sc.hero },
+        aboutJuJitsu: { ...sc.aboutJuJitsu },
+        sokeYamaue: { ...sc.sokeYamaue },
+      };
+
+      const heroBg = await offloadDataUrl('site_hero_bg', sc.hero?.bgImage, 'Forside Hero Bakgrunn');
+      if (!heroBg.success) return { success: false, error: heroBg.error };
+      nextSc.hero.bgImage = heroBg.value;
+
+      const kittelCard = await offloadDataUrl('site_hero_kittel', sc.hero?.kittelCardImage, 'Forside Klubbleder');
+      if (!kittelCard.success) return { success: false, error: kittelCard.error };
+      nextSc.hero.kittelCardImage = kittelCard.value;
+
+      const aboutImg = await offloadDataUrl('site_about_jujutsu', sc.aboutJuJitsu?.image, 'Hva er Ju Jutsu');
+      if (!aboutImg.success) return { success: false, error: aboutImg.error };
+      nextSc.aboutJuJitsu.image = aboutImg.value;
+
+      const sokeImg = await offloadDataUrl('site_soke_yamaue', sc.sokeYamaue?.image, 'Soke Yamaue');
+      if (!sokeImg.success) return { success: false, error: sokeImg.error };
+      nextSc.sokeYamaue.image = sokeImg.value;
+
+      payloadData = { ...payloadData, siteContent: nextSc };
+    }
+
+    // 2. Offload uploaded instructor portraits into /clubImages
+    if (Array.isArray(payloadData.instructors)) {
+      const nextInstructors: Instructor[] = [];
+      for (const inst of payloadData.instructors) {
+        const res = await offloadDataUrl(`inst_${inst.id}`, inst.image, `Instruktør: ${inst.name}`);
+        if (!res.success) return { success: false, error: res.error };
+        nextInstructors.push({ ...inst, image: res.value });
+      }
+      payloadData = { ...payloadData, instructors: nextInstructors };
+    }
+
+    // 3. Offload uploaded mediaLibrary items into /clubImages
+    if (Array.isArray(payloadData.mediaLibrary)) {
+      const nextMedia: MediaItem[] = [];
+      for (const item of payloadData.mediaLibrary) {
+        const res = await offloadDataUrl(`media_${item.id}`, item.url, `Galleri: ${item.title}`);
+        if (!res.success) return { success: false, error: res.error };
+        nextMedia.push({ ...item, url: res.value });
+      }
+      payloadData = { ...payloadData, mediaLibrary: nextMedia };
+    }
+
+    // 4. Offload any uploaded base64 data-URL camp photos into /campPhotos so /clubData/main never exceeds 1 MB
     if (payloadData.summerCamp && Array.isArray(payloadData.summerCamp.gallery)) {
       const dataPhotos = payloadData.summerCamp.gallery.filter((p) => p.url?.startsWith('data:'));
       for (const p of dataPhotos) {
@@ -551,7 +704,7 @@ export async function saveClubDataWithResult(data: Partial<FullClubData>): Promi
         success: false,
         error: `Dataene er for store for ett Firestore-dokument (${Math.round(
           estimatedBytes / 1024
-        )} KB av maks ~980 KB). Fjern noen opplastede bilder fra «Galleri»-fanen eller bruk eksterne bildelenker.`,
+        )} KB av maks ~980 KB).`,
       };
     }
 

@@ -135,6 +135,16 @@ service cloud.firestore {
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
     }
 
+    // Validation for Site-Wide Offloaded Club Images (avoids 1MB clubData limit)
+    function isValidClubImage(data) {
+      return data.keys().hasAll(['id', 'url'])
+        && data.keys().hasOnly(['id', 'url', 'label', 'updatedAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.url is string && data.url.size() > 0 && data.url.size() <= 900000
+        && (!('label' in data) || (data.label is string && data.label.size() <= 200))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
+    }
+
     // 1. Club Data: Public can read single document /clubData/main. Only verified admins can write.
     match /clubData/{documentId} {
       allow get: if isValidId(documentId);
@@ -149,6 +159,14 @@ service cloud.firestore {
       allow list: if true;
       allow create, update: if isValidId(photoId) && isAdmin() && isValidCampPhoto(incoming());
       allow delete: if isValidId(photoId) && isAdmin();
+    }
+
+    // 1c. Club Images: Publicly viewable site images offloaded from clubData/main, only verified admins can write.
+    match /clubImages/{imageId} {
+      allow get: if isValidId(imageId);
+      allow list: if true;
+      allow create, update: if isValidId(imageId) && isAdmin() && isValidClubImage(incoming()) && incoming().id == imageId;
+      allow delete: if isValidId(imageId) && isAdmin();
     }
 
     // 2. Trial Bookings: Any visitor can create a pending request. Only verified admins can read/manage.

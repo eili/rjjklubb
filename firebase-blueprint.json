@@ -275,6 +275,30 @@
         }
       },
       "required": ["id", "url", "title", "caption", "year", "category"]
+    },
+    "ClubImage": {
+      "title": "ClubImage",
+      "description": "Uploaded site image (hero, Kittel card, About Ju Jutsu, Soke Yamaue, instructors, media library) stored in its own document so /clubData/main never hits the 1MB Firestore limit",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique image document ID"
+        },
+        "url": {
+          "type": "string",
+          "description": "Compressed base64 data URL"
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional label or section identifier"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when image was saved"
+        }
+      },
+      "required": ["id", "url"]
     }
   },
   "firestore": {
@@ -289,6 +313,12 @@
         "$ref": "#/entities/CampPhoto"
       },
       "description": "Summer camp gallery photos stored individually for reliable uploads"
+    },
+    "/clubImages/{imageId}": {
+      "schema": {
+        "$ref": "#/entities/ClubImage"
+      },
+      "description": "Site-wide uploaded images offloaded from clubData/main"
     },
     "/trialBookings/{bookingId}": {
       "schema": {

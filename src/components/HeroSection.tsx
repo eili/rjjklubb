@@ -16,6 +16,7 @@ import {
 interface HeroSectionProps {
   clubConfig: ClubConfig;
   siteContent?: SiteContent;
+  kittelCardImage?: string;
   onSelectTab: (tab: PageTab) => void;
   onOpenTrial: () => void;
 }
@@ -23,11 +24,22 @@ interface HeroSectionProps {
 export const HeroSection: React.FC<HeroSectionProps> = ({
   clubConfig,
   siteContent,
+  kittelCardImage,
   onSelectTab,
   onOpenTrial,
 }) => {
   const heroData = siteContent?.hero;
-  const bgImg = heroData?.bgImage || 'https://images.unsplash.com/photo-1555597673-b21d5c935865?auto=format&fit=crop&w=2000&q=80';
+  const fallbackBg = 'https://images.unsplash.com/photo-1555597673-b21d5c935865?auto=format&fit=crop&w=2000&q=80';
+  const fallbackKittel = 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=300&q=80';
+  const bgImg =
+    heroData?.bgImage && !heroData.bgImage.startsWith('firestore-image://')
+      ? heroData.bgImage
+      : fallbackBg;
+  const rawKittelImg = kittelCardImage || heroData?.kittelCardImage;
+  const kittelImg =
+    rawKittelImg && !rawKittelImg.startsWith('firestore-image://')
+      ? rawKittelImg
+      : fallbackKittel;
   const heroTitle = heroData?.title || 'Trygghet, samhold og respekt';
   const heroDesc = heroData?.description || 'Velkommen til Risør Ju Jutsu Klubb i underetasjen i Risørhallen. Vi skaper mestring for liten og stor – lær selvforsvar av erfarne instruktører, få funksjonell styrke og bryt dine barrierer i et inkluderende fellesskap.';
   const heroQuote = heroData?.kittelQuote || '«Gå til Dojoen, ha det gøy, har du det gøy kommer du tilbake. Kommer du tilbake blir du dyktig.»';
@@ -138,7 +150,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             >
               <div className="relative shrink-0">
                 <img
-                  src="https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=300&q=80"
+                  src={kittelImg}
                   alt="Klubbleder Kittel Gjernes"
                   className="w-14 h-14 rounded-xl object-cover border border-amber-500/40 group-hover:scale-105 transition-transform"
                 />

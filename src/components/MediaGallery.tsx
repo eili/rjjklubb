@@ -44,6 +44,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   // Upload state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState<MediaItem['category']>('forside');
   const [customUnsplashUrl, setCustomUnsplashUrl] = useState('');
@@ -133,6 +134,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     if (!file) return;
 
     setIsProcessing(true);
+    setUploadError('');
     try {
       const dataUrl = await compressImageFile(file, {
         maxDimension: 1000,
@@ -157,8 +159,8 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
       if (isPickerMode && onSelectImage) {
         onSelectImage(dataUrl);
       }
-    } catch (err) {
-      console.warn('Could not process uploaded image:', err);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Kunne ikke behandle bildefilen. Prøv et annet bilde (JPG/PNG).');
     } finally {
       setIsProcessing(false);
       e.target.value = '';
@@ -361,11 +363,17 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   >
                     {/* Image View with Hover Actions */}
                     <div className="relative aspect-[4/3] bg-stone-100 overflow-hidden">
-                      <img
-                        src={item.url}
-                        alt={item.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                      {item.url && !item.url.startsWith('firestore-image://') ? (
+                        <img
+                          src={item.url}
+                          alt={item.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[11px] text-stone-400">
+                          Laster bilde...
+                        </div>
+                      )}
 
                       {/* Source badge */}
                       <div className="absolute top-2 left-2 flex gap-1">
@@ -636,6 +644,12 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
               Velg et bilde fra telefonens kamerarull eller harddisken. Bildet komprimeres og optimaliseres automatisk i nettleseren for lynrask innlasting.
             </p>
           </div>
+
+          {uploadError && (
+            <div className="max-w-md mx-auto p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+              {uploadError}
+            </div>
+          )}
 
           {/* Title and Category for uploaded photo */}
           <div className="max-w-md mx-auto grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">

@@ -75,6 +75,8 @@ export const ImageInput: React.FC<ImageInputProps> = ({
           <span className="text-[10px] font-mono text-stone-500">
             {value.startsWith('data:')
               ? `Opplastet bilde (${formatDataUrlSizeKb(value)} KB)`
+              : value.startsWith('firestore-image://')
+              ? 'Lagret i skyen (laster...)'
               : 'Ekstern / Unsplash'}
           </span>
         )}
@@ -90,7 +92,7 @@ export const ImageInput: React.FC<ImageInputProps> = ({
       <div className="flex flex-col sm:flex-row gap-3 items-start">
         {/* Thumbnail Preview */}
         <div className={`relative rounded-xl overflow-hidden bg-stone-200 border border-stone-300 shrink-0 w-full sm:w-auto ${getAspectClass()}`}>
-          {value ? (
+          {value && !value.startsWith('firestore-image://') ? (
             <>
               <img
                 src={value}
@@ -109,7 +111,9 @@ export const ImageInput: React.FC<ImageInputProps> = ({
           ) : (
             <div className="w-full h-28 flex flex-col items-center justify-center text-stone-400 gap-1 p-2 text-center">
               <ImageIcon className="w-6 h-6 stroke-1 text-stone-400" />
-              <span className="text-[10px]">Ingen bilde valgt</span>
+              <span className="text-[10px]">
+                {value?.startsWith('firestore-image://') ? 'Laster bilde...' : 'Ingen bilde valgt'}
+              </span>
             </div>
           )}
         </div>
@@ -160,7 +164,7 @@ export const ImageInput: React.FC<ImageInputProps> = ({
               <input
                 type="url"
                 placeholder="https://images.unsplash.com/photo-..."
-                value={value.startsWith('data:') ? '' : value}
+                value={value.startsWith('data:') || value.startsWith('firestore-image://') ? '' : value}
                 onChange={(e) => onChange(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-mono text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
               />
