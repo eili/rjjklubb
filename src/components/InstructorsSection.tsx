@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Instructor, ClubConfig, PageTab, MediaItem } from '../types';
 import { ImageInput } from './ImageInput';
+import { PhotoGallery, PhotoGalleryInput } from './PhotoGallery';
 import { 
   Users, 
   Award, 
@@ -87,6 +88,32 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
     if (filterRole === 'barn') return inst.role.toLowerCase().includes('barn');
     return true;
   });
+
+  const instructorGalleryImages = useMemo<PhotoGalleryInput[]>(() => {
+    const items: PhotoGalleryInput[] = instructors.map((inst) => ({
+      url: safeInstructorImg(inst.image),
+      title: `${inst.name} (${inst.rank})`,
+      caption: `${inst.role}${inst.philosophy ? ` — ${inst.philosophy}` : ''}`,
+      category: 'Instruktør',
+    }));
+
+    (mediaLibrary || [])
+      .filter(
+        (m) =>
+          m.id !== 'media-logo' &&
+          (m.category === 'instruktor' || m.category === 'dojo' || m.category === 'forside')
+      )
+      .forEach((m) => {
+        items.push({
+          url: m.url,
+          title: m.title,
+          caption: m.description,
+          category: m.category,
+        });
+      });
+
+    return items;
+  }, [instructors, mediaLibrary]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,6 +341,18 @@ export const InstructorsSection: React.FC<InstructorsSectionProps> = ({
             </div>
           ))}
         </div>
+
+        {/* Instructor & Dojo Photo Gallery with Lightbox */}
+        {instructorGalleryImages.length > 0 && (
+          <PhotoGallery
+            images={instructorGalleryImages}
+            eyebrow="Instruktører & Dojo"
+            title="Glimt fra treninger og instruktører"
+            subtitle="Klikk på et bilde for å åpne stor visning med lysbildefunksjon."
+            columns={3}
+            className="mb-14"
+          />
+        )}
 
         {/* Quality assurance banner */}
         <div className="bg-stone-900 text-white rounded-3xl p-8 sm:p-10 border border-stone-800 flex flex-col md:flex-row items-center justify-between gap-6 shadow-xl">

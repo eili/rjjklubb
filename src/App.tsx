@@ -31,6 +31,7 @@ import { AdminModal } from './components/AdminModal';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { VippsModal } from './components/VippsModal';
 import { TrialBookingModal } from './components/TrialBookingModal';
+import { PhotoGallery, PhotoGalleryInput } from './components/PhotoGallery';
 import { 
   testConnection, 
   subscribeToClubData, 
@@ -651,12 +652,33 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* Club Photo Gallery Section on Homepage */}
+            <div className="bg-stone-50 border-b border-stone-200 py-14">
+              <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+                <PhotoGallery
+                  images={effectiveMediaLibrary
+                    .filter((item) => item.id !== 'media-logo')
+                    .map<PhotoGalleryInput>((item) => ({
+                      url: item.url,
+                      title: item.title,
+                      caption: item.description,
+                      category: item.category,
+                    }))}
+                  eyebrow="Dojo & Trening i Risørhallen"
+                  title="Glimt fra Klubben"
+                  subtitle="Klikk på bildene for å se dem i full størrelse."
+                  columns={4}
+                />
+              </div>
+            </div>
           </div>
         )}
 
         {currentTab === 'tradisjon' && (
           <AboutJuJitsu
             siteContent={effectiveSiteContent}
+            mediaLibrary={effectiveMediaLibrary}
             onSelectTab={setCurrentTab}
             onOpenTrial={() => setIsTrialOpen(true)}
           />
@@ -666,6 +688,7 @@ export default function App() {
           <SokeYamaue
             clubConfig={clubConfig}
             siteContent={effectiveSiteContent}
+            mediaLibrary={effectiveMediaLibrary}
             onSelectTab={setCurrentTab}
             onOpenTrial={() => setIsTrialOpen(true)}
           />

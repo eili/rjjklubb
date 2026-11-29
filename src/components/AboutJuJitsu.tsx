@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   ShieldCheck, 
   BookOpen, 
@@ -11,16 +11,19 @@ import {
   CheckCircle2,
   ArrowRight
 } from 'lucide-react';
-import { PageTab, SiteContent } from '../types';
+import { PageTab, SiteContent, MediaItem } from '../types';
+import { PhotoGallery, PhotoGalleryInput } from './PhotoGallery';
 
 interface AboutJuJitsuProps {
   siteContent?: SiteContent;
+  mediaLibrary?: MediaItem[];
   onSelectTab: (tab: PageTab) => void;
   onOpenTrial: () => void;
 }
 
 export const AboutJuJitsu: React.FC<AboutJuJitsuProps> = ({ 
   siteContent,
+  mediaLibrary = [],
   onSelectTab, 
   onOpenTrial 
 }) => {
@@ -30,6 +33,34 @@ export const AboutJuJitsu: React.FC<AboutJuJitsuProps> = ({
       ? aboutData.image
       : 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=1200&q=80';
   const [activeCategory, setActiveCategory] = useState<'prinsipper' | 'teknikker' | 'historie' | 'forskjell'>('prinsipper');
+
+  const clubPhotos = useMemo<PhotoGalleryInput[]>(() => {
+    const items: PhotoGalleryInput[] = [
+      {
+        url: aboutImg,
+        title: aboutData?.title || 'Hva er Ju Jutsu?',
+        caption: aboutData?.historyTitle || 'Mestring for liten og stor i Risørhallen',
+        category: 'Tradisjon',
+      },
+    ];
+
+    mediaLibrary
+      .filter(
+        (m) =>
+          m.id !== 'media-logo' &&
+          (m.category === 'tradisjon' || m.category === 'dojo' || m.category === 'forside')
+      )
+      .forEach((m) => {
+        items.push({
+          url: m.url,
+          title: m.title,
+          caption: m.description,
+          category: m.category,
+        });
+      });
+
+    return items;
+  }, [aboutImg, aboutData, mediaLibrary]);
 
   const techniqueCategories = [
     {
@@ -514,6 +545,18 @@ export const AboutJuJitsu: React.FC<AboutJuJitsuProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* Club & Tradition Photo Gallery */}
+        {clubPhotos.length > 0 && (
+          <PhotoGallery
+            images={clubPhotos}
+            eyebrow="Klubbgalleri"
+            title="Dojo, Teknikk & Trening i Bilder"
+            subtitle="Utforsk øyeblikk fra treningen i Risørhallen og vår tradisjonelle japanske stilart."
+            columns={3}
+            className="mt-10"
+          />
         )}
 
         {/* Bottom CTA Card */}

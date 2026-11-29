@@ -1,5 +1,6 @@
-import React from 'react';
-import { ClubConfig, PageTab, SiteContent } from '../types';
+import React, { useMemo } from 'react';
+import { ClubConfig, PageTab, SiteContent, MediaItem } from '../types';
+import { PhotoGallery, PhotoGalleryInput } from './PhotoGallery';
 import { 
   Sparkles, 
   MapPin, 
@@ -16,6 +17,7 @@ import {
 interface SokeYamaueProps {
   clubConfig: ClubConfig;
   siteContent?: SiteContent;
+  mediaLibrary?: MediaItem[];
   onSelectTab: (tab: PageTab) => void;
   onOpenTrial: () => void;
 }
@@ -23,6 +25,7 @@ interface SokeYamaueProps {
 export const SokeYamaue: React.FC<SokeYamaueProps> = ({
   clubConfig,
   siteContent,
+  mediaLibrary = [],
   onSelectTab,
   onOpenTrial,
 }) => {
@@ -33,6 +36,34 @@ export const SokeYamaue: React.FC<SokeYamaueProps> = ({
       : 'https://images.unsplash.com/photo-1555597673-b21d5c935865?auto=format&fit=crop&w=800&q=80';
   const sokeTitle = sokeData?.title || 'Vår Stilart & Soke Yamaue';
   const sokeIntro = sokeData?.intro || `${clubConfig.clubName} i Risør er stolt tilknyttet og veiledet direkte av stormester ${clubConfig.sokeName} (Soke er tittelen som stilartsoverhode), lokalisert i ${clubConfig.sokeCity}. Her kan du lese om historien, stilartens særpreg og vår ubrutte linje til stormesteren.`;
+
+  const stylePhotos = useMemo<PhotoGalleryInput[]>(() => {
+    const items: PhotoGalleryInput[] = [
+      {
+        url: sokeImg,
+        title: clubConfig.sokeName,
+        caption: '10. Dan Hanshi • Hombu Dojo København',
+        category: 'Soke Yamaue',
+      },
+    ];
+
+    mediaLibrary
+      .filter(
+        (m) =>
+          m.id !== 'media-logo' &&
+          (m.category === 'tradisjon' || m.category === 'sommerleir' || m.category === 'dojo')
+      )
+      .forEach((m) => {
+        items.push({
+          url: m.url,
+          title: m.title,
+          caption: m.description,
+          category: m.category,
+        });
+      });
+
+    return items;
+  }, [sokeImg, clubConfig.sokeName, mediaLibrary]);
 
   return (
     <div className="bg-stone-50 text-stone-900 min-h-screen">
@@ -282,6 +313,19 @@ export const SokeYamaue: React.FC<SokeYamaueProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Style & Heritage Photo Gallery */}
+      {stylePhotos.length > 0 && (
+        <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+          <PhotoGallery
+            images={stylePhotos}
+            eyebrow="Tradisjon & Hombu Dojo"
+            title="Glimt fra Stilarten & Samlinger"
+            subtitle="Bilder fra vår linje, tradisjonell trening og samarbeidet mellom København og Risør."
+            columns={3}
+          />
+        </section>
+      )}
 
       {/* Action Banner */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
