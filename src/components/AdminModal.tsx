@@ -12,11 +12,15 @@ import {
   TrialBooking,
   AdminUser,
   AdminInvite,
+  CampEvent,
+  CampRegistration,
+  CampPaymentStatus,
 } from '../types';
 import { initialSiteContent, initialMediaLibrary } from '../data/initialData';
 import { ImageInput } from './ImageInput';
 import { MediaGallery } from './MediaGallery';
 import { MemberList } from './MemberList';
+import { CampRegistrationsManager } from './CampRegistrationsManager';
 import {
   saveClubDataToFirestore,
   saveClubDataWithResult,
@@ -93,6 +97,28 @@ interface AdminModalProps {
   trialBookings?: TrialBooking[];
   onUpdateTrialBookingStatus?: (id: string, status: 'pending' | 'confirmed' | 'completed') => void;
   onDeleteTrialBooking?: (id: string) => void;
+  campEvents?: CampEvent[];
+  campRegistrations?: CampRegistration[];
+  onSaveCampEvent?: (
+    event: CampEvent,
+    options?: { archiveOtherActive?: boolean }
+  ) => Promise<{ success: boolean; error?: string }>;
+  onSetCampEventStatus?: (
+    eventId: string,
+    status: 'active' | 'archived'
+  ) => Promise<{ success: boolean; error?: string }>;
+  onDeleteCampEvent?: (eventId: string) => Promise<boolean>;
+  onAddCampRegistration?: (
+    reg: Omit<CampRegistration, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<{ success: boolean; registration?: CampRegistration; error?: string }>;
+  onUpdateCampRegistration?: (
+    reg: CampRegistration
+  ) => Promise<{ success: boolean; error?: string }>;
+  onUpdateCampPaymentStatus?: (
+    reg: CampRegistration,
+    status: CampPaymentStatus
+  ) => Promise<{ success: boolean; error?: string }>;
+  onDeleteCampRegistration?: (id: string) => Promise<boolean>;
 }
 
 export const AdminModal: React.FC<AdminModalProps> = ({
@@ -122,14 +148,28 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   trialBookings = [],
   onUpdateTrialBookingStatus,
   onDeleteTrialBooking,
+  campEvents = [],
+  campRegistrations = [],
+  onSaveCampEvent,
+  onSetCampEventStatus,
+  onDeleteCampEvent,
+  onAddCampRegistration,
+  onUpdateCampRegistration,
+  onUpdateCampPaymentStatus,
+  onDeleteCampRegistration,
 }) => {
   const [activeTab, setActiveTab] = useState<'innhold' | 'galleri' | 'medlemmer' | 'instruktorer' | 'leir' | 'klubb' | 'database' | 'sikkerhet'>('innhold');
   const [contentSubTab, setContentSubTab] = useState<'forside' | 'om-jujutsu' | 'soke-yamaue'>('forside');
+  const [leirSubTab, setLeirSubTab] = useState<'pamelding' | 'info'>('pamelding');
   const [saveToast, setSaveToast] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [isSavingAll, setIsSavingAll] = useState(false);
 
   const pendingTrialCount = trialBookings.filter((b) => b.status === 'pending').length;
+  const activeCampEvent = campEvents.find((e) => e.status === 'active') || campEvents[0];
+  const activeCampRegCount = activeCampEvent
+    ? campRegistrations.filter((r) => r.eventId === activeCampEvent.id).length
+    : campRegistrations.length;
 
   // Cloud database inspector state
   const [cloudDocData, setCloudDocData] = useState<FullClubData | null>(null);
@@ -782,6 +822,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           >
             <Sun className="w-3.5 h-3.5 text-amber-500" />
             <span>Sommerleir</span>
+            <span className="text-[9px] bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded-full">
+              {activeCampRegCount} påmeldt
+            </span>
           </button>
 
           <button
@@ -1369,18 +1412,69 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: SOMMERLEIR & GALLERI */}
+          {/* TAB 3: SOMMERLEIR, PÅMELDINGSLISTER & GALLERI */}
           {activeTab === 'leir' && (
             <div className="space-y-6">
-              <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl flex items-start gap-3">
-                <Sun className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-amber-900 text-sm">Administrasjon av Årlig Sommerleir & Fotogalleri</h4>
-                  <p className="text-[11px] text-amber-800 leading-relaxed mt-0.5">
-                    Oppdater leir-tema, datoer, gjesteinstruktør (Soke Yamaue fra København), priser og fotogalleri fra tidligere leirer.
-                  </p>
-                </div>
+              {/* Sub-tab Switcher */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setLeirSubTab('pamelding')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                    leirSubTab === 'pamelding'
+                      ? 'bg-stone-900 text-white shadow-sm'
+                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Påmeldingslister & Historikk ({campRegistrations.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeirSubTab('info')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                    leirSubTab === 'info'
+                      ? 'bg-stone-900 text-white shadow-sm'
+                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Leirinfo, Program & Fotogalleri</span>
+                </button>
               </div>
+
+              {leirSubTab === 'pamelding' &&
+                onSaveCampEvent &&
+                onSetCampEventStatus &&
+                onDeleteCampEvent &&
+                onAddCampRegistration &&
+                onUpdateCampRegistration &&
+                onUpdateCampPaymentStatus &&
+                onDeleteCampRegistration && (
+                  <CampRegistrationsManager
+                    events={campEvents}
+                    registrations={campRegistrations}
+                    onSaveEvent={onSaveCampEvent}
+                    onSetEventStatus={onSetCampEventStatus}
+                    onDeleteEvent={onDeleteCampEvent}
+                    onAddRegistration={onAddCampRegistration}
+                    onUpdateRegistration={onUpdateCampRegistration}
+                    onUpdatePaymentStatus={onUpdateCampPaymentStatus}
+                    onDeleteRegistration={onDeleteCampRegistration}
+                  />
+                )}
+
+              {leirSubTab === 'info' && (
+                <div className="space-y-6">
+                  <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl flex items-start gap-3">
+                    <Sun className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <h4 className="font-bold text-amber-900 text-sm">Administrasjon av Årlig Sommerleir & Fotogalleri</h4>
+                      <p className="text-[11px] text-amber-800 leading-relaxed mt-0.5">
+                        Oppdater leir-tema, datoer, gjesteinstruktør (Soke Yamaue fra København), priser og fotogalleri fra tidligere leirer.
+                      </p>
+                    </div>
+                  </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1643,6 +1737,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   ))}
                 </div>
               </div>
+                </div>
+              )}
             </div>
           )}
 

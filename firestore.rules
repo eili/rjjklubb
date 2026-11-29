@@ -145,6 +145,73 @@ service cloud.firestore {
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
     }
 
+    // Validation for Camp Events (active & archived arrangement lists)
+    function isValidCampEvent(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'eventType', 'dateRange', 'location', 'status',
+          'pricePerDay', 'youthPricePerDay', 'fullCampDiscountPrice', 'fullCampYouthPrice', 'dinnerPrice', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'eventType', 'dateRange', 'startDate', 'endDate', 'location', 'status',
+          'pricePerDay', 'youthPricePerDay', 'fullCampDiscountPrice', 'fullCampYouthPrice', 'dinnerPrice',
+          'description', 'createdAt', 'updatedAt', 'archivedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.eventType is string && data.eventType.size() > 0 && data.eventType.size() <= 80
+        && data.dateRange is string && data.dateRange.size() > 0 && data.dateRange.size() <= 160
+        && (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 40))
+        && (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 40))
+        && data.location is string && data.location.size() > 0 && data.location.size() <= 160
+        && data.status in ['active', 'archived']
+        && data.pricePerDay is number && data.pricePerDay >= 0 && data.pricePerDay <= 20000
+        && data.youthPricePerDay is number && data.youthPricePerDay >= 0 && data.youthPricePerDay <= 20000
+        && data.fullCampDiscountPrice is number && data.fullCampDiscountPrice >= 0 && data.fullCampDiscountPrice <= 50000
+        && data.fullCampYouthPrice is number && data.fullCampYouthPrice >= 0 && data.fullCampYouthPrice <= 50000
+        && data.dinnerPrice is number && data.dinnerPrice >= 0 && data.dinnerPrice <= 10000
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60))
+        && (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() <= 60));
+    }
+
+    // Validation for Camp Registrations (PII isolated to admins for reads/updates/deletes)
+    function isValidCampRegistration(data) {
+      return data.keys().hasAll([
+          'id', 'eventId', 'eventTitle', 'eventDateRange', 'name', 'phone', 'email',
+          'club', 'rank', 'wantsToInstruct', 'days', 'isFullCamp', 'isYouth', 'includeDinner',
+          'basePrice', 'discountAmount', 'calculatedPrice', 'paymentStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'eventId', 'eventTitle', 'eventDateRange', 'name', 'phone', 'email',
+          'club', 'rank', 'wantsToInstruct', 'instructorNote', 'days', 'isFullCamp', 'isYouth', 'includeDinner',
+          'basePrice', 'discountAmount', 'calculatedPrice', 'paymentStatus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.eventId)
+        && data.eventTitle is string && data.eventTitle.size() > 0 && data.eventTitle.size() <= 160
+        && data.eventDateRange is string && data.eventDateRange.size() > 0 && data.eventDateRange.size() <= 160
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 50
+        && data.email is string && data.email.size() > 2 && data.email.size() <= 150
+        && data.club is string && data.club.size() > 0 && data.club.size() <= 120
+        && data.rank is string && data.rank.size() > 0 && data.rank.size() <= 80
+        && data.wantsToInstruct is bool
+        && (!('instructorNote' in data) || (data.instructorNote is string && data.instructorNote.size() <= 300))
+        && data.days is list && data.days.size() >= 1 && data.days.size() <= 4
+        && data.days.hasOnly(['torsdag', 'fredag', 'lørdag', 'søndag'])
+        && data.isFullCamp is bool
+        && data.isYouth is bool
+        && data.includeDinner is bool
+        && data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 50000
+        && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 50000
+        && data.calculatedPrice is number && data.calculatedPrice >= 0 && data.calculatedPrice <= 50000
+        && data.paymentStatus in ['unpaid', 'paid', 'exempt']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60));
+    }
+
     // 1. Club Data: Public can read single document /clubData/main. Only verified admins can write.
     match /clubData/{documentId} {
       allow get: if isValidId(documentId);
@@ -167,6 +234,26 @@ service cloud.firestore {
       allow list: if true;
       allow create, update: if isValidId(imageId) && isAdmin() && isValidClubImage(incoming()) && incoming().id == imageId;
       allow delete: if isValidId(imageId) && isAdmin();
+    }
+
+    // 1d. Camp Events: Public can view active/archived event metadata & pricing; only verified admins can write.
+    match /campEvents/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create: if isValidId(eventId) && isAdmin() && isValidCampEvent(incoming()) && incoming().id == eventId;
+      allow update: if isValidId(eventId) && isAdmin() && isValidCampEvent(incoming()) && incoming().id == eventId && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // 1e. Camp Registrations: Public visitors can register (unpaid); only verified admins can read/list/update/delete.
+    match /campRegistrations/{registrationId} {
+      allow create: if isValidId(registrationId) && isValidCampRegistration(incoming()) && incoming().id == registrationId && (
+        isAdmin() || incoming().paymentStatus == 'unpaid'
+      );
+      allow get: if isValidId(registrationId) && isAdmin();
+      allow list: if isAdmin();
+      allow update: if isValidId(registrationId) && isAdmin() && isValidCampRegistration(incoming()) && incoming().id == registrationId && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(registrationId) && isAdmin();
     }
 
     // 2. Trial Bookings: Any visitor can create a pending request. Only verified admins can read/manage.

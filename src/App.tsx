@@ -45,6 +45,7 @@ import {
 import { useAuth } from './hooks/useAuth';
 import { useMembers } from './hooks/useMembers';
 import { useTrialBookings } from './hooks/useTrialBookings';
+import { useCampEventsAndRegistrations } from './hooks/useCampEventsAndRegistrations';
 
 function migrateLegacyClubConfig(cfg: ClubConfig): { data: ClubConfig; changed: boolean } {
   const isLegacyEmail = cfg.contactPerson?.email === 'kittel@risorjujutsu.no';
@@ -242,6 +243,19 @@ export default function App() {
     updateStatus: updateTrialStatus,
     deleteBooking: deleteTrialBooking,
   } = useTrialBookings(isAdmin);
+
+  const {
+    campEvents,
+    activeCampEvent,
+    campRegistrations,
+    saveCampEvent,
+    setCampEventStatus,
+    deleteCampEvent,
+    addRegistration: addCampRegistration,
+    updateRegistration: updateCampRegistration,
+    updatePaymentStatus: updateCampPaymentStatus,
+    deleteRegistration: deleteCampRegistration,
+  } = useCampEventsAndRegistrations(isAdmin, summerCamp);
 
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [cloudCampPhotos, setCloudCampPhotos] = useState<CampPhoto[]>([]);
@@ -561,10 +575,10 @@ export default function App() {
                       夏
                     </div>
                     <h3 className="font-heading font-bold text-lg text-stone-900 group-hover:text-amber-700 transition-colors">
-                      Årlig Sommerleir 2026
+                      {activeCampEvent.title}
                     </h3>
                     <p className="text-xs text-stone-600 mt-2 leading-relaxed">
-                      19.–21. juni i Risørhallen med Soke Yamaue. Tre dager med intensiv trening, leddlåser og gradering.
+                      {activeCampEvent.dateRange} i {activeCampEvent.location} med Soke Yamaue. Fire dager (tor–søn) med rabatt for hele leiren.
                     </p>
                     <span className="mt-4 inline-block text-xs font-bold text-amber-700">
                       Se program & påmelding →
@@ -708,6 +722,8 @@ export default function App() {
           <SummerCampSection
             camp={effectiveSummerCamp}
             clubConfig={clubConfig}
+            activeEvent={activeCampEvent}
+            onSubmitRegistration={addCampRegistration}
             onOpenAdmin={handleOpenAdmin}
             onPayVipps={handleOpenVippsCheckout}
           />
@@ -805,6 +821,15 @@ export default function App() {
         trialBookings={trialBookings}
         onUpdateTrialBookingStatus={updateTrialStatus}
         onDeleteTrialBooking={deleteTrialBooking}
+        campEvents={campEvents}
+        campRegistrations={campRegistrations}
+        onSaveCampEvent={saveCampEvent}
+        onSetCampEventStatus={setCampEventStatus}
+        onDeleteCampEvent={deleteCampEvent}
+        onAddCampRegistration={addCampRegistration}
+        onUpdateCampRegistration={updateCampRegistration}
+        onUpdateCampPaymentStatus={updateCampPaymentStatus}
+        onDeleteCampRegistration={deleteCampRegistration}
       />
 
       <VippsModal

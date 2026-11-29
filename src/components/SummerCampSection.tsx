@@ -1,71 +1,183 @@
-import React, { useState } from 'react';
-import { SummerCampInfo, ClubConfig, VippsProduct, CampPhoto } from '../types';
+import React, { useState, useMemo } from 'react';
+import {
+  SummerCampInfo,
+  ClubConfig,
+  VippsProduct,
+  CampPhoto,
+  CampEvent,
+  CampDay,
+  CampRegistration,
+} from '../types';
+import { initialCampEvent, STANDARD_RANKS } from '../data/initialData';
+import { CAMP_DAYS, calculateCampPrice, sortCampDays } from '../lib/campPricing';
 import { 
   Sun, 
   Calendar, 
   MapPin, 
-  Sparkles, 
   Check, 
-  Users, 
   QrCode, 
   Award, 
   Clock, 
   ChevronRight,
   ChevronLeft,
   Edit3,
-  Coffee,
-  Bed,
   CheckCircle2,
   Camera,
   X,
-  ExternalLink,
-  Shield,
-  Layers,
-  ArrowRight
+  AlertCircle,
+  Sparkles,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface SummerCampSectionProps {
   camp: SummerCampInfo;
   clubConfig: ClubConfig;
+  activeEvent?: CampEvent;
+  onSubmitRegistration: (
+    reg: Omit<CampRegistration, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<{ success: boolean; registration?: CampRegistration; error?: string }>;
   onOpenAdmin: () => void;
   onPayVipps: (product: VippsProduct) => void;
 }
 
+const RANK_OPTIONS = [
+  ...STANDARD_RANKS,
+  '5. dan Sort belte (Godan)',
+  '6. dan Sort belte (Rokudan)',
+  'Annen grad / Nybegynner',
+];
+
 export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
   camp,
   clubConfig,
+  activeEvent,
+  onSubmitRegistration,
   onOpenAdmin,
   onPayVipps,
 }) => {
+  const currentEvent: CampEvent = activeEvent || {
+    ...initialCampEvent,
+    title: `Sommerleir ${camp.year}`,
+    dateRange: camp.dates,
+    location: `${camp.location}, ${camp.city}`,
+    pricePerDay: camp.prices.singleDayAdult,
+    fullCampDiscountPrice: camp.prices.fullCampAdult,
+    fullCampYouthPrice: camp.prices.fullCampYouth,
+    dinnerPrice: camp.prices.dinnerParty,
+  };
+
   const [selectedDayFilter, setSelectedDayFilter] = useState<string>('alle');
   const [selectedPhotoCategory, setSelectedPhotoCategory] = useState<string>('alle');
   const [activePhoto, setActivePhoto] = useState<CampPhoto | null>(null);
 
-  // Registration state
-  const [selectedPackage, setSelectedPackage] = useState<'fullAdult' | 'fullYouth' | 'dayPass'>('fullAdult');
+  // Registration state (Thursday - Sunday + instructor + club + dynamic discount)
+  const [selectedDays, setSelectedDays] = useState<CampDay[]>([
+    'torsdag',
+    'fredag',
+    'lørdag',
+    'søndag',
+  ]);
+  const [isYouth, setIsYouth] = useState(false);
   const [includeDinner, setIncludeDinner] = useState(true);
-  const [registered, setRegistered] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [registeredRecord, setRegisteredRecord] = useState<CampRegistration | null>(null);
+
   const [formData, setFormData] = useState({
     name: '',
-    email: '',
     phone: '',
-    beltRank: 'Gult belte (5. Kyu)',
-    club: 'Risør Ju Jutsu klubb',
-    allergies: '',
+    email: '',
+    club: clubConfig.clubName || 'Risør Ju Jutsu Klubb',
+    rank: RANK_OPTIONS[1],
+    wantsToInstruct: false,
+    instructorNote: '',
+    notes: '',
   });
 
-  const getPackagePrice = () => {
-    let base = 0;
-    if (selectedPackage === 'fullAdult') base = camp.prices.fullCampAdult;
-    if (selectedPackage === 'fullYouth') base = camp.prices.fullCampYouth;
-    if (selectedPackage === 'dayPass') base = camp.prices.singleDayAdult;
-    return base + (includeDinner ? camp.prices.dinnerParty : 0);
+  const priceBreakdown = useMemo(
+    () =>
+      calculateCampPrice({
+        days: selectedDays,
+        isYouth,
+        includeDinner,
+        event: currentEvent,
+      }),
+    [selectedDays, isYouth, includeDinner, currentEvent]
+  );
+
+  const maxFullCampDiscountAdult = Math.max(
+    0,
+    currentEvent.pricePerDay * 4 - currentEvent.fullCampDiscountPrice
+  );
+  const maxFullCampDiscountYouth = Math.max(
+    0,
+    currentEvent.youthPricePerDay * 4 - currentEvent.fullCampYouthPrice
+  );
+  const activeMaxSavings = isYouth ? maxFullCampDiscountYouth : maxFullCampDiscountAdult;
+
+  const toggleDay = (day: CampDay) => {
+    setSubmitError('');
+    setSelectedDays((prev) => {
+      const exists = prev.includes(day);
+      if (exists && prev.length === 1) {
+        return prev; // Keep at least 1 day selected
+      }
+      const next = exists ? prev.filter((d) => d !== day) : [...prev, day];
+      return sortCampDays(next);
+    });
   };
 
-  const handleSubmitRegistration = (e: React.FormEvent) => {
+  const selectFullCamp = () => {
+    setSubmitError('');
+    setSelectedDays(['torsdag', 'fredag', 'lørdag', 'søndag']);
+  };
+
+  const getPackagePrice = () => priceBreakdown.totalPrice;
+
+  const handleSubmitRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.phone) return;
+    setSubmitError('');
+
+    if (!formData.name.trim() || !formData.phone.trim() || !formData.email.trim() || !formData.club.trim()) {
+      setSubmitError('Vennligst fyll ut navn, mobilnummer, e-post og klubb.');
+      return;
+    }
+
+    if (selectedDays.length === 0) {
+      setSubmitError('Velg minst én treningsdag (torsdag–søndag).');
+      return;
+    }
+
+    setIsSubmitting(true);
+    const res = await onSubmitRegistration({
+      eventId: currentEvent.id,
+      eventTitle: currentEvent.title,
+      eventDateRange: currentEvent.dateRange,
+      name: formData.name.trim(),
+      phone: formData.phone.trim(),
+      email: formData.email.trim(),
+      club: formData.club.trim(),
+      rank: formData.rank,
+      wantsToInstruct: formData.wantsToInstruct,
+      instructorNote: formData.wantsToInstruct ? formData.instructorNote.trim() || undefined : undefined,
+      days: sortCampDays(selectedDays),
+      isFullCamp: priceBreakdown.isFullCamp,
+      isYouth,
+      includeDinner,
+      basePrice: priceBreakdown.regularDaysTotal,
+      discountAmount: priceBreakdown.discountAmount,
+      calculatedPrice: priceBreakdown.totalPrice,
+      paymentStatus: 'unpaid',
+      notes: formData.notes.trim() || undefined,
+    });
+    setIsSubmitting(false);
+
+    if (!res.success) {
+      setSubmitError(
+        res.error || 'Kunne ikke lagre påmeldingen akkurat nå. Vennligst prøv igjen.'
+      );
+      return;
+    }
 
     try {
       confetti({
@@ -78,16 +190,40 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
       // ignore
     }
 
-    setRegistered(true);
+    setRegisteredRecord(res.registration || null);
+  };
+
+  const handleResetFormForAnother = () => {
+    setRegisteredRecord(null);
+    setFormData({
+      name: '',
+      phone: '',
+      email: '',
+      club: clubConfig.clubName || 'Risør Ju Jutsu Klubb',
+      rank: RANK_OPTIONS[1],
+      wantsToInstruct: false,
+      instructorNote: '',
+      notes: '',
+    });
   };
 
   const handleStartVippsForCamp = () => {
+    const amountToPay = registeredRecord ? registeredRecord.calculatedPrice : getPackagePrice();
+    const attendeeName = registeredRecord ? registeredRecord.name : formData.name || 'utøver';
+    const daySummary = registeredRecord
+      ? registeredRecord.isFullCamp
+        ? 'Hele leiren (Tor–Søn)'
+        : `${registeredRecord.days.length} dager`
+      : priceBreakdown.isFullCamp
+      ? 'Hele leiren (Tor–Søn)'
+      : `${priceBreakdown.dayCount} dager`;
+
     const product: VippsProduct = {
-      id: `camp-${selectedPackage}-${includeDinner ? 'dinner' : 'nodinner'}`,
-      title: `Sommerleir 2026 (${selectedPackage === 'fullAdult' ? 'Full Voksen' : selectedPackage === 'fullYouth' ? 'Ungdom' : 'Dagspass'})`,
+      id: `camp-${currentEvent.id}-${priceBreakdown.isFullCamp ? 'full' : priceBreakdown.dayCount}`,
+      title: `${currentEvent.title} (${daySummary})`,
       category: 'leir',
-      amount: getPackagePrice(),
-      description: `Påmelding for ${formData.name || 'utøver'}. Middag: ${includeDinner ? 'Ja' : 'Nei'}.`,
+      amount: amountToPay,
+      description: `Påmelding for ${attendeeName}. Middag: ${includeDinner ? 'Ja' : 'Nei'}.`,
     };
     onPayVipps(product);
   };
@@ -134,24 +270,24 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
           />
         </div>
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+          <div className="flex flex-wrap items-center gap-4 mb-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-400 text-xs font-semibold uppercase tracking-wider border border-amber-500/30">
               <Sun className="w-3.5 h-3.5" />
-              <span>Årlig Gasshuku • Sommerleir {camp.year}</span>
+              <span>{currentEvent.eventType} • {currentEvent.title}</span>
             </div>
             
             <button
               onClick={onOpenAdmin}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs transition-colors border border-stone-700 cursor-pointer"
-              title="Vedlikehold sommerleir og instruktørdetaljer"
+              className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs transition-colors border border-stone-700 cursor-pointer"
+              title="Vedlikehold sommerleir, påmeldinger og instruktørdetaljer"
             >
               <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-              <span>Vedlikehold leirinformasjon</span>
+              <span>Admin: Påmeldinger & Info</span>
             </button>
           </div>
 
           <h1 className="font-heading text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white mb-3">
-            Sommerleir {camp.year}
+            {currentEvent.title}
           </h1>
           <p className="text-amber-400 text-lg sm:text-xl font-medium mb-4">
             Tema: {camp.theme}
@@ -160,11 +296,11 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
           <div className="flex flex-wrap items-center gap-6 text-xs text-stone-300">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-amber-400" />
-              <span className="font-bold text-white text-sm">{camp.dates}</span>
+              <span className="font-bold text-white text-sm">{currentEvent.dateRange || camp.dates}</span>
             </div>
             <div className="flex items-center gap-2">
               <MapPin className="w-4 h-4 text-amber-400" />
-              <span>{camp.location}, {camp.city}</span>
+              <span>{currentEvent.location || `${camp.location}, ${camp.city}`}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -202,8 +338,7 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
               </p>
               <p className="text-xs sm:text-sm text-stone-600 leading-relaxed pt-1 max-w-2xl">
                 Soke Yamaue tar nok en gang turen fra København til Risør for å lede den årlige 
-                sommerleiren i Risørhallen. Dette er årets største faglige høydepunkt for alle klubbens medlemmer 
-                og gjesteutøvere fra hele Norden.
+                sommerleiren i Risørhallen. Leiren starter på torsdag og varer helt til og med søndag – med rabatt for deg som deltar hele leiren.
               </p>
             </div>
           </div>
@@ -220,23 +355,23 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
                 Timeplan & Aktiviteter Dag for Dag
               </h3>
               <p className="text-xs text-stone-500 mt-0.5">
-                Over 14 timer intensiv trening fordelt på tre dager
+                Fire innholdsrike dager fra torsdag til og med søndag
               </p>
             </div>
 
             {/* Day filters */}
             <div className="flex flex-wrap gap-1.5">
-              {['alle', 'Fredag', 'Lørdag', 'Søndag'].map((d) => (
+              {['alle', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag'].map((d) => (
                 <button
                   key={d}
                   onClick={() => setSelectedDayFilter(d)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     selectedDayFilter === d
                       ? 'bg-stone-900 text-white'
                       : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                   }`}
                 >
-                  {d === 'alle' ? 'Hele helgen' : d}
+                  {d === 'alle' ? 'Hele leiren' : d}
                 </button>
               ))}
             </div>
@@ -421,181 +556,370 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
 
       {/* SECTION: Registration & Vipps Payment */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
-        <div className="bg-stone-900 text-white rounded-3xl p-8 sm:p-10 border border-stone-800 shadow-xl">
-          <div className="flex flex-col md:flex-row gap-10">
+        <div className="bg-stone-900 text-white rounded-3xl p-6 sm:p-10 border border-stone-800 shadow-xl">
+          <div className="flex flex-col lg:flex-row gap-10">
             {/* Left: Registration Form */}
             <div className="flex-1 space-y-6">
               <div>
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ff5b24]/20 text-[#ff5b24] text-xs font-bold uppercase mb-2">
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Slik melder du deg på</span>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 text-amber-400 text-xs font-bold uppercase mb-2 border border-amber-500/30">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>{currentEvent.eventType} • {currentEvent.dateRange}</span>
                 </div>
                 <h3 className="font-heading text-2xl font-bold text-white">
-                  Meld deg på Sommerleir {camp.year}
+                  Påmelding: {currentEvent.title}
                 </h3>
                 <p className="text-stone-400 text-xs mt-1">
-                  1. Velg pakke • 2. Fyll ut opplysninger • 3. Betal enkelt via Vipps.
+                  Leiren går fra torsdag til og med søndag. Prisen beregnes etter antall dager – med helleir-rabatt når du velger alle fire dagene.
                 </p>
               </div>
 
-              {registered ? (
+              {registeredRecord ? (
                 <div className="bg-stone-800/90 border border-emerald-500/40 p-6 rounded-2xl text-center space-y-4">
                   <div className="w-12 h-12 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle2 className="w-6 h-6" />
                   </div>
                   <h4 className="font-heading text-lg font-bold text-white">
-                    Takk for påmeldingen, {formData.name}!
+                    Takk for påmeldingen, {registeredRecord.name}!
                   </h4>
                   <p className="text-xs text-stone-300 max-w-md mx-auto leading-relaxed">
-                    Vi har registrert din deltagelse på sommerleiren. For å fullføre betalingen, 
-                    vipps <strong>{getPackagePrice()} kr</strong> til <strong>#{clubConfig.vippsNumber}</strong>.
+                    Du er nå registrert på <strong>{registeredRecord.eventTitle}</strong> ({registeredRecord.club}, {registeredRecord.rank}).
+                    Valgte dager:{' '}
+                    <strong className="text-amber-300">
+                      {registeredRecord.days
+                        .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
+                        .join(', ')}
+                    </strong>
+                    {registeredRecord.wantsToInstruct && (
+                      <span className="block mt-1 text-amber-300 font-semibold">
+                        ✓ Registrert som interessert i å fungere som instruktør
+                      </span>
+                    )}
                   </p>
+                  <div className="inline-block px-4 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs">
+                    Totalt å betale via Vipps til <strong>#{clubConfig.vippsNumber}</strong>:{' '}
+                    <strong className="text-amber-400 text-sm">{registeredRecord.calculatedPrice} kr</strong>
+                    {registeredRecord.discountAmount > 0 && (
+                      <span className="ml-2 text-emerald-400 font-semibold">
+                        (Helleir-rabatt −{registeredRecord.discountAmount} kr inkludert)
+                      </span>
+                    )}
+                  </div>
 
-                  <div className="pt-2 flex justify-center gap-3">
+                  <div className="pt-2 flex flex-wrap justify-center gap-3">
                     <button
+                      type="button"
                       onClick={handleStartVippsForCamp}
-                      className="px-5 py-2.5 rounded-xl bg-[#ff5b24] text-white font-bold text-xs flex items-center gap-2 hover:bg-[#e04814] transition-colors"
+                      className="px-5 py-2.5 rounded-xl bg-[#ff5b24] text-white font-bold text-xs flex items-center gap-2 hover:bg-[#e04814] transition-colors cursor-pointer"
                     >
                       <QrCode className="w-4 h-4" />
                       Åpne Vipps QR-betaling nå
                     </button>
                     <button
-                      onClick={() => setRegistered(false)}
-                      className="px-4 py-2.5 rounded-xl bg-stone-700 text-stone-300 text-xs font-semibold hover:bg-stone-600"
+                      type="button"
+                      onClick={handleResetFormForAnother}
+                      className="px-4 py-2.5 rounded-xl bg-stone-700 text-stone-300 text-xs font-semibold hover:bg-stone-600 cursor-pointer"
                     >
-                      Meld på en til
+                      Meld på en deltaker til
                     </button>
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleSubmitRegistration} className="space-y-4">
-                  {/* Select camp package */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-stone-300">
-                      Velg deltagelsespakke:
+                <form onSubmit={handleSubmitRegistration} className="space-y-5">
+                  {submitError && (
+                    <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>{submitError}</span>
+                    </div>
+                  )}
+
+                  {/* Step 1: Age category & Thursday-Sunday day selection */}
+                  <div className="space-y-3 bg-stone-950/60 p-4 rounded-2xl border border-stone-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold uppercase tracking-wider text-stone-200">
+                        1. Velg dager (Torsdag – Søndag):
+                      </label>
+                      <button
+                        type="button"
+                        onClick={selectFullCamp}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          priceBreakdown.isFullCamp
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>
+                          {priceBreakdown.isFullCamp
+                            ? `Hele leiren valgt (spar ${activeMaxSavings} kr!)`
+                            : `Velg hele leiren (Tors–Søn) – spar ${activeMaxSavings} kr`}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Age category toggle */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsYouth(false)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          !isYouth
+                            ? 'bg-amber-500/20 border-amber-500 text-white'
+                            : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
+                        }`}
+                      >
+                        Voksen ({currentEvent.pricePerDay} kr/dag • {currentEvent.fullCampDiscountPrice} kr hele)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsYouth(true)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          isYouth
+                            ? 'bg-amber-500/20 border-amber-500 text-white'
+                            : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
+                        }`}
+                      >
+                        Barn / Ungdom t.o.m. 17 år ({currentEvent.youthPricePerDay} kr/dag • {currentEvent.fullCampYouthPrice} kr hele)
+                      </button>
+                    </div>
+
+                    {/* Thursday to Sunday checkboxes */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {CAMP_DAYS.map((d) => {
+                        const checked = selectedDays.includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => toggleDay(d.id)}
+                            className={`p-3 rounded-2xl border text-left transition-all cursor-pointer relative ${
+                              checked
+                                ? 'bg-amber-500/20 border-amber-500 text-white shadow-sm'
+                                : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-white">{d.label}</span>
+                              <span
+                                className={`w-4 h-4 rounded flex items-center justify-center border ${
+                                  checked
+                                    ? 'bg-amber-500 border-amber-500 text-stone-950'
+                                    : 'border-stone-600'
+                                }`}
+                              >
+                                {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                              </span>
+                            </div>
+                            <span className="block text-[10px] text-stone-400 mt-1">
+                              {d.hint}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Dinner party checkbox */}
+                    <label className="flex items-center gap-3 p-3 bg-stone-900 rounded-2xl border border-stone-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeDinner}
+                        onChange={(e) => setIncludeDinner(e.target.checked)}
+                        className="w-4 h-4 rounded text-amber-500 focus:ring-0 cursor-pointer"
+                      />
+                      <div className="text-xs text-stone-300">
+                        <span className="font-bold text-white">
+                          Inkluder festmiddag lørdag kveld
+                        </span>{' '}
+                        (+{currentEvent.dinnerPrice} kr)
+                        <span className="block text-[11px] text-stone-400">
+                          Felles middag og sosial hygge på tvers av klubbene
+                        </span>
+                      </div>
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div
-                        onClick={() => setSelectedPackage('fullAdult')}
-                        className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                          selectedPackage === 'fullAdult'
-                            ? 'bg-amber-500/20 border-amber-500 text-white'
-                            : 'bg-stone-800/60 border-stone-700 text-stone-400 hover:border-stone-600'
-                        }`}
-                      >
-                        <div className="text-xs font-bold text-white">Full Voksen</div>
-                        <div className="text-[11px] text-stone-400">Hele helgen</div>
-                        <div className="text-sm font-extrabold text-amber-400 mt-1">
-                          {camp.prices.fullCampAdult} kr
-                        </div>
-                      </div>
 
-                      <div
-                        onClick={() => setSelectedPackage('fullYouth')}
-                        className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                          selectedPackage === 'fullYouth'
-                            ? 'bg-amber-500/20 border-amber-500 text-white'
-                            : 'bg-stone-800/60 border-stone-700 text-stone-400 hover:border-stone-600'
-                        }`}
-                      >
-                        <div className="text-xs font-bold text-white">Full Ungdom</div>
-                        <div className="text-[11px] text-stone-400">Til og med 17 år</div>
-                        <div className="text-sm font-extrabold text-amber-400 mt-1">
-                          {camp.prices.fullCampYouth} kr
-                        </div>
+                    {/* Live Price Breakdown */}
+                    <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between text-stone-300">
+                        <span>
+                          Trening ({priceBreakdown.dayCount}{' '}
+                          {priceBreakdown.dayCount === 1 ? 'dag' : 'dager'} ×{' '}
+                          {priceBreakdown.perDayRate} kr)
+                        </span>
+                        <span className="font-mono">{priceBreakdown.regularDaysTotal} kr</span>
                       </div>
-
-                      <div
-                        onClick={() => setSelectedPackage('dayPass')}
-                        className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                          selectedPackage === 'dayPass'
-                            ? 'bg-amber-500/20 border-amber-500 text-white'
-                            : 'bg-stone-800/60 border-stone-700 text-stone-400 hover:border-stone-600'
-                        }`}
-                      >
-                        <div className="text-xs font-bold text-white">Dagspass</div>
-                        <div className="text-[11px] text-stone-400">Lørdag med Soke</div>
-                        <div className="text-sm font-extrabold text-amber-400 mt-1">
-                          {camp.prices.singleDayAdult} kr
+                      {priceBreakdown.discountAmount > 0 && (
+                        <div className="flex items-center justify-between text-emerald-400 font-bold">
+                          <span>Helleir-rabatt (alle 4 dager Torsdag–Søndag)</span>
+                          <span className="font-mono">−{priceBreakdown.discountAmount} kr</span>
                         </div>
+                      )}
+                      {priceBreakdown.dinnerCost > 0 && (
+                        <div className="flex items-center justify-between text-stone-300">
+                          <span>Festmiddag lørdag</span>
+                          <span className="font-mono">+{priceBreakdown.dinnerCost} kr</span>
+                        </div>
+                      )}
+                      <div className="pt-2 border-t border-stone-800 flex items-center justify-between">
+                        <span className="font-bold text-white">Totalt å betale</span>
+                        <span className="font-extrabold text-amber-400 text-base">
+                          {priceBreakdown.totalPrice} kr
+                        </span>
                       </div>
+                      {selectedDays.length === 3 && activeMaxSavings > 0 && (
+                        <p className="text-[11px] text-amber-300 pt-1">
+                          Tips: Du har valgt 3 dager ({priceBreakdown.regularDaysTotal} kr). Velger du alle 4 dagene (Torsdag–Søndag) får du helleir-rabatt og betaler kun{' '}
+                          <strong>
+                            {isYouth
+                              ? currentEvent.fullCampYouthPrice
+                              : currentEvent.fullCampDiscountPrice}{' '}
+                            kr
+                          </strong>{' '}
+                          for treningen!
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  {/* Dinner party checkbox */}
-                  <label className="flex items-center gap-3 p-3 bg-stone-800/60 rounded-2xl border border-stone-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeDinner}
-                      onChange={(e) => setIncludeDinner(e.target.checked)}
-                      className="w-4 h-4 rounded text-amber-500 focus:ring-0 cursor-pointer"
-                    />
-                    <div className="text-xs text-stone-300">
-                      <span className="font-bold text-white">Inkluder festmiddag lørdag kveld</span> (+{camp.prices.dinnerParty} kr)
-                      <span className="block text-[11px] text-stone-400">2-retters middag og sosial hygge</span>
-                    </div>
-                  </label>
+                  {/* Step 2: Participant info */}
+                  <div className="space-y-3">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-stone-200">
+                      2. Deltakeropplysninger:
+                    </label>
 
-                  {/* Contact inputs */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] text-stone-400 mb-1 font-medium">Fullt navn *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ditt navn"
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-stone-400 mb-1 font-medium">
+                          Fullt navn *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ditt navn"
+                          value={formData.name}
+                          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-400 mb-1 font-medium">
+                          Mobilnummer *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="+47 000 00 000"
+                          value={formData.phone}
+                          onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-[11px] text-stone-400 mb-1 font-medium">Telefonnummer *</label>
-                      <input
-                        type="tel"
-                        required
-                        placeholder="+47 000 00 000"
-                        value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] text-stone-400 mb-1 font-medium">E-postadresse</label>
-                      <input
-                        type="email"
-                        placeholder="din.epost@example.no"
-                        value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-stone-400 mb-1 font-medium">
+                          E-postadresse *
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          placeholder="din.epost@example.no"
+                          value={formData.email}
+                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-400 mb-1 font-medium">
+                          Klubb *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="F.eks. Risør Ju Jutsu Klubb"
+                          value={formData.club}
+                          onChange={(e) => setFormData({ ...formData, club: e.target.value })}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-[11px] text-stone-400 mb-1 font-medium">Nåværende beltegrad</label>
-                      <select
-                        value={formData.beltRank}
-                        onChange={(e) => setFormData({ ...formData, beltRank: e.target.value })}
-                        className="w-full px-3 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
-                      >
-                        <option>Hvitt belte (Nybegynner)</option>
-                        <option>Gult belte (5. Kyu)</option>
-                        <option>Oransje belte (4. Kyu)</option>
-                        <option>Grønt belte (3. Kyu)</option>
-                        <option>Blått belte (2. Kyu)</option>
-                        <option>Brunt belte (1. Kyu)</option>
-                        <option>Sort belte (Dan-grad)</option>
-                      </select>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-stone-400 mb-1 font-medium">
+                          Nåværende grad / beltegrad *
+                        </label>
+                        <select
+                          value={formData.rank}
+                          onChange={(e) => setFormData({ ...formData, rank: e.target.value })}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
+                        >
+                          {RANK_OPTIONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-400 mb-1 font-medium">
+                          Kommentar / allergier / overnatting
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="F.eks. overnatter i dojo, allergi..."
+                          value={formData.notes}
+                          onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Instructor volunteer checkbox */}
+                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.wantsToInstruct}
+                          onChange={(e) =>
+                            setFormData({ ...formData, wantsToInstruct: e.target.checked })
+                          }
+                          className="mt-0.5 w-4 h-4 rounded text-amber-500 focus:ring-0 cursor-pointer"
+                        />
+                        <div className="text-xs">
+                          <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                            <Award className="w-3.5 h-3.5" />
+                            <span>Jeg ønsker / kan fungere som instruktør på leiren</span>
+                          </span>
+                          <span className="block text-[11px] text-stone-300 mt-0.5">
+                            Huk av hvis du har instruktørerfaring og vil bidra med en økt eller som hjelpeinstruktør.
+                          </span>
+                        </div>
+                      </label>
+
+                      {formData.wantsToInstruct && (
+                        <input
+                          type="text"
+                          placeholder="Hvilke dager eller tema kan du eventuelt instruere i?"
+                          value={formData.instructorNote}
+                          onChange={(e) =>
+                            setFormData({ ...formData, instructorNote: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-amber-500/40 text-white text-xs focus:outline-none focus:border-amber-400"
+                        />
+                      )}
                     </div>
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={isSubmitting}
+                    className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-stone-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <span>Bekreft påmelding ({getPackagePrice()} kr)</span>
+                    <span>
+                      {isSubmitting
+                        ? 'Registrerer påmelding...'
+                        : `Bekreft påmelding (${getPackagePrice()} kr)`}
+                    </span>
                     <ChevronRight className="w-4 h-4 text-stone-900" />
                   </button>
                 </form>
@@ -603,7 +927,7 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
             </div>
 
             {/* Right: Quick Vipps Card */}
-            <div className="md:w-72 bg-stone-950 p-6 rounded-3xl border border-stone-800 flex flex-col justify-between text-center space-y-4">
+            <div className="lg:w-72 bg-stone-950 p-6 rounded-3xl border border-stone-800 flex flex-col justify-between text-center space-y-4">
               <div>
                 <div className="w-12 h-12 rounded-2xl bg-[#ff5b24]/20 text-[#ff5b24] flex items-center justify-center mx-auto mb-3 font-bold">
                   v:
@@ -621,11 +945,20 @@ export const SummerCampSection: React.FC<SummerCampSectionProps> = ({
                 <p className="text-stone-300 font-medium">Slik vippser du leiren:</p>
                 <p>1. Åpne Vipps-appen på mobilen</p>
                 <p>2. Tast <strong>#{clubConfig.vippsNumber}</strong></p>
-                <p>3. Skriv inn beløpet: <strong>{getPackagePrice()} kr</strong></p>
-                <p>4. Skriv «Sommerleir - {formData.name || 'Ditt navn'}» i meldingen</p>
+                <p>
+                  3. Skriv inn beløpet:{' '}
+                  <strong>
+                    {registeredRecord ? registeredRecord.calculatedPrice : getPackagePrice()} kr
+                  </strong>
+                </p>
+                <p>
+                  4. Skriv «{currentEvent.title} -{' '}
+                  {registeredRecord?.name || formData.name || 'Ditt navn'}» i meldingen
+                </p>
               </div>
 
               <button
+                type="button"
                 onClick={handleStartVippsForCamp}
                 className="w-full py-2.5 rounded-xl bg-[#ff5b24] hover:bg-[#e04814] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow"
               >

@@ -43,7 +43,13 @@ import {
   AdminUser,
   AdminInvite,
   CampPhoto,
+  CampEvent,
+  CampRegistration,
+  CampDay,
+  CampPaymentStatus,
 } from '../types';
+import { initialCampEvent } from '../data/initialData';
+import { sortCampDays } from './campPricing';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'eivind1966@gmail.com';
 
@@ -909,3 +915,303 @@ export async function deleteTrialBookingFromFirestore(bookingId: string): Promis
     return false;
   }
 }
+
+// ==========================================
+// CAMP EVENTS & REGISTRATIONS (HISTORY + SIGNUP)
+// ==========================================
+
+export function subscribeToCampEvents(
+  onData: (events: CampEvent[]) => void,
+  onError?: (err: any) => void
+) {
+  const colRef = collection(db, 'campEvents');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const list: CampEvent[] = [];
+      snap.forEach((d) => {
+        list.push({ ...(d.data() as CampEvent), id: d.id });
+      });
+      list.sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      });
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'campEvents');
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function ensureDefaultCampEventInFirestore(): Promise<void> {
+  try {
+    const snap = await getDocs(collection(db, 'campEvents'));
+    if (snap.empty) {
+      await setDoc(doc(db, 'campEvents', initialCampEvent.id), {
+        ...initialCampEvent,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `campEvents/${initialCampEvent.id}`);
+  }
+}
+
+export async function saveCampEventToFirestore(
+  event: CampEvent,
+  options?: { archiveOtherActive?: boolean }
+): Promise<SaveResult> {
+  const safeId = (event.id || `evt_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `campEvents/${safeId}`;
+  const now = new Date().toISOString();
+
+  try {
+    const batch = writeBatch(db);
+
+    if (options?.archiveOtherActive && event.status === 'active') {
+      const existingSnap = await getDocs(collection(db, 'campEvents'));
+      existingSnap.forEach((d) => {
+        const data = d.data() as CampEvent;
+        if (d.id !== safeId && data.status === 'active') {
+          batch.update(doc(db, 'campEvents', d.id), {
+            status: 'archived',
+            archivedAt: now,
+            updatedAt: now,
+          });
+        }
+      });
+    }
+
+    const existingDoc = await getDoc(doc(db, 'campEvents', safeId));
+    const createdAt = existingDoc.exists()
+      ? (existingDoc.data() as CampEvent).createdAt || event.createdAt || now
+      : event.createdAt || now;
+
+    const payload: Record<string, any> = stripUndefined({
+      id: safeId,
+      title: (event.title || 'Arrangement').trim().slice(0, 160),
+      eventType: (event.eventType || 'Sommerleir').trim().slice(0, 80),
+      dateRange: (event.dateRange || 'Torsdag – Søndag').trim().slice(0, 160),
+      startDate: event.startDate ? event.startDate.trim().slice(0, 40) : undefined,
+      endDate: event.endDate ? event.endDate.trim().slice(0, 40) : undefined,
+      location: (event.location || 'Risørhallen, Risør').trim().slice(0, 160),
+      status: event.status === 'archived' ? 'archived' : 'active',
+      pricePerDay: Math.min(20000, Math.max(0, Number(event.pricePerDay) || 0)),
+      youthPricePerDay: Math.min(20000, Math.max(0, Number(event.youthPricePerDay) || 0)),
+      fullCampDiscountPrice: Math.min(50000, Math.max(0, Number(event.fullCampDiscountPrice) || 0)),
+      fullCampYouthPrice: Math.min(50000, Math.max(0, Number(event.fullCampYouthPrice) || 0)),
+      dinnerPrice: Math.min(10000, Math.max(0, Number(event.dinnerPrice) || 0)),
+      description: event.description ? event.description.trim().slice(0, 1000) : undefined,
+      createdAt,
+      updatedAt: now,
+      archivedAt:
+        event.status === 'archived'
+          ? event.archivedAt || now
+          : undefined,
+    });
+
+    batch.set(doc(db, 'campEvents', safeId), payload);
+    await batch.commit();
+    return { success: true };
+  } catch (error) {
+    const info = handleFirestoreError(error, OperationType.WRITE, path);
+    return { success: false, error: info.error };
+  }
+}
+
+export async function setCampEventStatusInFirestore(
+  eventId: string,
+  status: 'active' | 'archived'
+): Promise<SaveResult> {
+  const safeId = eventId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `campEvents/${safeId}`;
+  const now = new Date().toISOString();
+
+  try {
+    const batch = writeBatch(db);
+    if (status === 'active') {
+      const snap = await getDocs(collection(db, 'campEvents'));
+      snap.forEach((d) => {
+        const data = d.data() as CampEvent;
+        if (d.id !== safeId && data.status === 'active') {
+          batch.update(doc(db, 'campEvents', d.id), {
+            status: 'archived',
+            archivedAt: now,
+            updatedAt: now,
+          });
+        }
+      });
+    }
+
+    const updates: Record<string, any> = {
+      status,
+      updatedAt: now,
+    };
+    if (status === 'archived') {
+      updates.archivedAt = now;
+    }
+    batch.update(doc(db, 'campEvents', safeId), updates);
+    await batch.commit();
+    return { success: true };
+  } catch (error) {
+    const info = handleFirestoreError(error, OperationType.UPDATE, path);
+    return { success: false, error: info.error };
+  }
+}
+
+export async function deleteCampEventFromFirestore(eventId: string): Promise<boolean> {
+  const safeId = eventId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `campEvents/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'campEvents', safeId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
+}
+
+export function subscribeToCampRegistrations(
+  onData: (registrations: CampRegistration[]) => void,
+  onError?: (err: any) => void
+) {
+  const colRef = collection(db, 'campRegistrations');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const list: CampRegistration[] = [];
+      snap.forEach((d) => {
+        list.push({ ...(d.data() as CampRegistration), id: d.id });
+      });
+      list.sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'campRegistrations');
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function submitCampRegistrationToFirestore(
+  input: Omit<CampRegistration, 'id' | 'createdAt' | 'updatedAt'> & {
+    id?: string;
+    createdAt?: string;
+  }
+): Promise<{ success: boolean; registration?: CampRegistration; error?: string }> {
+  const safeId = (
+    input.id || `reg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  )
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  const safeEventId = (input.eventId || initialCampEvent.id)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  const path = `campRegistrations/${safeId}`;
+  const now = new Date().toISOString();
+
+  const sortedDays: CampDay[] = sortCampDays(Array.from(new Set(input.days || [])));
+  if (sortedDays.length === 0) {
+    return { success: false, error: 'Velg minst én dag (torsdag–søndag).' };
+  }
+
+  const cleanPayload: CampRegistration = stripUndefined({
+    id: safeId,
+    eventId: safeEventId,
+    eventTitle: (input.eventTitle || 'Sommerleir').trim().slice(0, 160),
+    eventDateRange: (input.eventDateRange || 'Torsdag – Søndag').trim().slice(0, 160),
+    name: (input.name || '').trim().slice(0, 120),
+    phone: (input.phone || '').trim().slice(0, 50),
+    email: (input.email || '').trim().slice(0, 150),
+    club: (input.club || 'Risør Ju Jutsu Klubb').trim().slice(0, 120),
+    rank: (input.rank || 'Hvitt belte (6. Kyu)').trim().slice(0, 80),
+    wantsToInstruct: Boolean(input.wantsToInstruct),
+    instructorNote: input.instructorNote ? input.instructorNote.trim().slice(0, 300) : undefined,
+    days: sortedDays,
+    isFullCamp: sortedDays.length === 4,
+    isYouth: Boolean(input.isYouth),
+    includeDinner: Boolean(input.includeDinner),
+    basePrice: Math.min(50000, Math.max(0, Number(input.basePrice) || 0)),
+    discountAmount: Math.min(50000, Math.max(0, Number(input.discountAmount) || 0)),
+    calculatedPrice: Math.min(50000, Math.max(0, Number(input.calculatedPrice) || 0)),
+    paymentStatus: (['unpaid', 'paid', 'exempt'].includes(input.paymentStatus)
+      ? input.paymentStatus
+      : 'unpaid') as CampPaymentStatus,
+    notes: input.notes ? input.notes.trim().slice(0, 1000) : undefined,
+    createdAt: input.createdAt || now,
+    updatedAt: now,
+  });
+
+  try {
+    await setDoc(doc(db, 'campRegistrations', safeId), cleanPayload);
+    return { success: true, registration: cleanPayload };
+  } catch (error) {
+    const info = handleFirestoreError(error, OperationType.CREATE, path);
+    return { success: false, error: info.error };
+  }
+}
+
+export async function updateCampRegistrationInFirestore(
+  registration: CampRegistration
+): Promise<SaveResult> {
+  const safeId = registration.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `campRegistrations/${safeId}`;
+  const now = new Date().toISOString();
+  const sortedDays = sortCampDays(Array.from(new Set(registration.days || [])));
+
+  if (sortedDays.length === 0) {
+    return { success: false, error: 'Minst én dag må være valgt.' };
+  }
+
+  try {
+    const cleanPayload = stripUndefined({
+      id: safeId,
+      eventId: (registration.eventId || initialCampEvent.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128),
+      eventTitle: (registration.eventTitle || 'Sommerleir').trim().slice(0, 160),
+      eventDateRange: (registration.eventDateRange || 'Torsdag – Søndag').trim().slice(0, 160),
+      name: (registration.name || '').trim().slice(0, 120),
+      phone: (registration.phone || '').trim().slice(0, 50),
+      email: (registration.email || '').trim().slice(0, 150),
+      club: (registration.club || 'Risør Ju Jutsu Klubb').trim().slice(0, 120),
+      rank: (registration.rank || 'Hvitt belte (6. Kyu)').trim().slice(0, 80),
+      wantsToInstruct: Boolean(registration.wantsToInstruct),
+      instructorNote: registration.instructorNote ? registration.instructorNote.trim().slice(0, 300) : undefined,
+      days: sortedDays,
+      isFullCamp: sortedDays.length === 4,
+      isYouth: Boolean(registration.isYouth),
+      includeDinner: Boolean(registration.includeDinner),
+      basePrice: Math.min(50000, Math.max(0, Number(registration.basePrice) || 0)),
+      discountAmount: Math.min(50000, Math.max(0, Number(registration.discountAmount) || 0)),
+      calculatedPrice: Math.min(50000, Math.max(0, Number(registration.calculatedPrice) || 0)),
+      paymentStatus: (['unpaid', 'paid', 'exempt'].includes(registration.paymentStatus)
+        ? registration.paymentStatus
+        : 'unpaid') as CampPaymentStatus,
+      notes: registration.notes ? registration.notes.trim().slice(0, 1000) : undefined,
+      createdAt: registration.createdAt || now,
+      updatedAt: now,
+    });
+
+    await setDoc(doc(db, 'campRegistrations', safeId), cleanPayload);
+    return { success: true };
+  } catch (error) {
+    const info = handleFirestoreError(error, OperationType.UPDATE, path);
+    return { success: false, error: info.error };
+  }
+}
+
+export async function deleteCampRegistrationFromFirestore(registrationId: string): Promise<boolean> {
+  const safeId = registrationId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `campRegistrations/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'campRegistrations', safeId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
+}
+

@@ -299,6 +299,65 @@
         }
       },
       "required": ["id", "url"]
+    },
+    "CampEvent": {
+      "title": "CampEvent",
+      "description": "Camp or seminar event list with event type, time range, pricing, and active/archived status for history preservation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Event document ID" },
+        "title": { "type": "string", "description": "Event title indicating event type (e.g. Sommerleir 2026)" },
+        "eventType": { "type": "string", "description": "Type of event (Sommerleir, Helgesamling, Graderingssamling, etc.)" },
+        "dateRange": { "type": "string", "description": "Human-readable time and date specification (e.g. Torsdag 18. – Søndag 21. juni 2026)" },
+        "startDate": { "type": "string", "description": "Optional ISO start date" },
+        "endDate": { "type": "string", "description": "Optional ISO end date" },
+        "location": { "type": "string", "description": "Event venue location" },
+        "status": { "type": "string", "enum": ["active", "archived"], "description": "Whether event is currently active for public registration or archived for history" },
+        "pricePerDay": { "type": "number", "description": "Adult price per individual day (NOK)" },
+        "youthPricePerDay": { "type": "number", "description": "Youth price per individual day (NOK)" },
+        "fullCampDiscountPrice": { "type": "number", "description": "Discounted adult price for attending all 4 days Thursday-Sunday (NOK)" },
+        "fullCampYouthPrice": { "type": "number", "description": "Discounted youth price for attending all 4 days Thursday-Sunday (NOK)" },
+        "dinnerPrice": { "type": "number", "description": "Optional Saturday dinner price (NOK)" },
+        "description": { "type": "string", "description": "Optional event notes or description" },
+        "createdAt": { "type": "string", "description": "ISO timestamp of creation" },
+        "updatedAt": { "type": "string", "description": "ISO timestamp of last update" },
+        "archivedAt": { "type": "string", "description": "ISO timestamp when event was archived" }
+      },
+      "required": ["id", "title", "eventType", "dateRange", "location", "status", "pricePerDay", "youthPricePerDay", "fullCampDiscountPrice", "fullCampYouthPrice", "dinnerPrice", "createdAt"]
+    },
+    "CampRegistration": {
+      "title": "CampRegistration",
+      "description": "Participant registration linked to a specific CampEvent with contact details, club, rank, instructor flag, Thursday-Sunday attendance, and calculated discounted price",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Registration document ID" },
+        "eventId": { "type": "string", "description": "Referenced CampEvent ID" },
+        "eventTitle": { "type": "string", "description": "Snapshot title of the event" },
+        "eventDateRange": { "type": "string", "description": "Snapshot time/date specification of the event" },
+        "name": { "type": "string", "description": "Full name of participant" },
+        "phone": { "type": "string", "description": "Mobile telephone number" },
+        "email": { "type": "string", "description": "Contact email address" },
+        "club": { "type": "string", "description": "Home club name" },
+        "rank": { "type": "string", "description": "Current belt rank" },
+        "wantsToInstruct": { "type": "boolean", "description": "Whether participant wants to serve as instructor" },
+        "instructorNote": { "type": "string", "description": "Optional note regarding instructor availability or topic" },
+        "days": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["torsdag", "fredag", "lørdag", "søndag"] },
+          "description": "Selected camp days from Thursday to Sunday"
+        },
+        "isFullCamp": { "type": "boolean", "description": "Whether all 4 days Thursday-Sunday are selected" },
+        "isYouth": { "type": "boolean", "description": "Whether participant qualifies for youth pricing" },
+        "includeDinner": { "type": "boolean", "description": "Whether Saturday camp dinner is included" },
+        "basePrice": { "type": "number", "description": "Regular price before full-camp discount (NOK)" },
+        "discountAmount": { "type": "number", "description": "Discount applied for booking the full camp (NOK)" },
+        "calculatedPrice": { "type": "number", "description": "Final total price to pay (NOK)" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid", "exempt"], "description": "Payment state" },
+        "notes": { "type": "string", "description": "Optional comment, allergies, or accommodation notes" },
+        "createdAt": { "type": "string", "description": "ISO timestamp of registration" },
+        "updatedAt": { "type": "string", "description": "ISO timestamp of last update" }
+      },
+      "required": ["id", "eventId", "eventTitle", "eventDateRange", "name", "phone", "email", "club", "rank", "wantsToInstruct", "days", "isFullCamp", "isYouth", "includeDinner", "basePrice", "discountAmount", "calculatedPrice", "paymentStatus", "createdAt"]
     }
   },
   "firestore": {
@@ -343,6 +402,18 @@
         "$ref": "#/entities/AdminInvite"
       },
       "description": "Pending and activated admin onboarding invitations keyed by invite ID"
+    },
+    "/campEvents/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/CampEvent"
+      },
+      "description": "Active and archived camp/seminar event lists with type, dates, and pricing"
+    },
+    "/campRegistrations/{registrationId}": {
+      "schema": {
+        "$ref": "#/entities/CampRegistration"
+      },
+      "description": "Participant registrations per camp event; public can create, admins manage all records"
     }
   }
 }

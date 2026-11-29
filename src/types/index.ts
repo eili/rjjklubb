@@ -211,3 +211,55 @@ export interface AdminInvite {
   claimedByUid?: string;
   activatedAt?: string;
 }
+
+export type CampDay = 'torsdag' | 'fredag' | 'lørdag' | 'søndag';
+
+export type CampEventStatus = 'active' | 'archived';
+
+export interface CampEvent {
+  id: string;
+  title: string;           // f.eks. "Sommerleir 2026"
+  eventType: string;       // f.eks. "Sommerleir", "Helgesamling", "Graderingssamling"
+  dateRange: string;       // Tidsangivelse, f.eks. "Torsdag 18. – Søndag 21. juni 2026"
+  startDate?: string;      // YYYY-MM-DD
+  endDate?: string;        // YYYY-MM-DD
+  location: string;        // f.eks. "Risørhallen, Risør"
+  status: CampEventStatus; // 'active' vises offentlig, 'archived' bevares for historikk
+  pricePerDay: number;
+  youthPricePerDay: number;
+  fullCampDiscountPrice: number;
+  fullCampYouthPrice: number;
+  dinnerPrice: number;
+  description?: string;
+  createdAt: string;
+  updatedAt?: string;
+  archivedAt?: string;
+}
+
+export type CampPaymentStatus = 'unpaid' | 'paid' | 'exempt';
+
+export interface CampRegistration {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventDateRange: string;
+  name: string;
+  phone: string;
+  email: string;
+  club: string;
+  rank: string;
+  wantsToInstruct: boolean;
+  instructorNote?: string;
+  days: CampDay[];
+  isFullCamp: boolean;
+  isYouth: boolean;
+  includeDinner: boolean;
+  basePrice: number;
+  discountAmount: number;
+  calculatedPrice: number;
+  paymentStatus: CampPaymentStatus;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+

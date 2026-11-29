@@ -1,4 +1,4 @@
-import { ClubConfig, Instructor, SummerCampInfo, TrainingClass, VippsProduct, CampPhoto, AdminMFAConfig, SiteContent, MediaItem, Member } from '../types';
+import { ClubConfig, Instructor, SummerCampInfo, TrainingClass, VippsProduct, CampPhoto, AdminMFAConfig, SiteContent, MediaItem, Member, CampEvent } from '../types';
 import clubLogo from '../assets/rjjk-logo.png';
 
 export const initialMFAConfig: AdminMFAConfig = {
@@ -202,22 +202,22 @@ export const initialCampPhotos: CampPhoto[] = [
 export const initialSummerCamp: SummerCampInfo = {
   year: 2026,
   theme: 'Tradisjonens Kjerne & Mesterens Presisjon',
-  dates: '19. – 21. Juni 2026',
+  dates: 'Torsdag 18. – Søndag 21. juni 2026',
   location: 'Risørhallen',
   city: 'Risør, Norge',
   status: 'Åpen for påmelding',
   specialGuest: 'Soke Yamaue',
   specialGuestRole: 'Stilartsoverhode, Hombu Dojo København',
-  description: 'Risør Ju Jutsu klubbs tradisjonsrike årlige sommerleir (Gasshuku) samler utøvere fra hele Norden til tre dager med dypdykk i tradisjonell japansk Ju Jutsu i den hvite trehusbyen Risør. Vi er beæret over å nok en gang ha vår stilartsleder Soke Yamaue fra København som hovedinstruktør i Risørhallen.',
+  description: 'Risør Ju Jutsu klubbs tradisjonsrike årlige sommerleir (Gasshuku) starter torsdag og varer til og med søndag. Vi samler utøvere fra hele Norden til fire dager med dypdykk i tradisjonell japansk Ju Jutsu i den hvite trehusbyen Risør, med vår stilartsleder Soke Yamaue fra København som hovedinstruktør i Risørhallen.',
   prices: {
     fullCampAdult: 1850,
     fullCampYouth: 1200,
-    singleDayAdult: 750,
+    singleDayAdult: 650,
     dinnerParty: 350,
   },
   accommodationInfo: 'Mulighet for enkel og gratis overnatting på tatami-matter i dojoen (ta med sovepose og liggeunderlag). Vi har også rabatterte avtaler med hotell og hytter i vakre Risør.',
   includedItems: [
-    'Over 14 timer intensiv trening og veiledning i Risørhallen',
+    'Fire dager (torsdag–søndag) med intensiv trening og veiledning i Risørhallen',
     'Undervisning direkte fra Soke Yamaue (København)',
     'Eksklusiv leir-t-skjorte i teknisk stoff',
     'Lunsj og fruktservering lørdag og søndag',
@@ -226,6 +226,13 @@ export const initialSummerCamp: SummerCampInfo = {
   ],
   gallery: initialCampPhotos,
   schedule: [
+    {
+      day: 'Torsdag',
+      time: '18:00 – 20:30',
+      title: 'Oppstart: Registrering & Første Fellesøkt',
+      instructor: 'Kittel Gjernes (4. Dan) & gjesteinstruktører',
+      description: 'Velkommen til Risørhallen! Innsjekk, oppvarming, grunnleggende Ukemi og innledende Juho-teknikker.',
+    },
     {
       day: 'Fredag',
       time: '17:00 – 18:00',
@@ -673,6 +680,27 @@ export const initialMembers: Member[] = [
     createdAt: '2026-08-10T11:00:00.000Z',
   },
 ];
+
+export const DEFAULT_CAMP_EVENT_ID = 'evt_sommerleir_2026';
+
+export const initialCampEvent: CampEvent = {
+  id: DEFAULT_CAMP_EVENT_ID,
+  title: 'Sommerleir 2026',
+  eventType: 'Sommerleir',
+  dateRange: 'Torsdag 18. – Søndag 21. juni 2026',
+  startDate: '2026-06-18',
+  endDate: '2026-06-21',
+  location: 'Risørhallen, Risør',
+  status: 'active',
+  pricePerDay: 650,
+  youthPricePerDay: 450,
+  fullCampDiscountPrice: 1850,
+  fullCampYouthPrice: 1200,
+  dinnerPrice: 350,
+  description: 'Årlig sommerleir (Gasshuku) med Soke Yamaue fra torsdag til og med søndag. Rabatt ved bestilling av hele leiren.',
+  createdAt: '2026-01-15T10:00:00.000Z',
+};
+
 
 
 
