@@ -34,6 +34,8 @@ interface AdminLoginModalProps {
   isAdmin: boolean;
   needsEmailVerification: boolean;
   notInvited: boolean;
+  sessionExpired?: boolean;
+  onClearSessionExpired?: () => void;
   onRefreshVerification: () => Promise<boolean>;
   onLogout: () => Promise<void>;
 }
@@ -78,6 +80,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   isAdmin,
   needsEmailVerification,
   notInvited,
+  sessionExpired = false,
+  onClearSessionExpired,
   onRefreshVerification,
   onLogout,
 }) => {
@@ -131,6 +135,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     setInfoMsg('');
     setPassword('');
     setConfirmPassword('');
+    if (onClearSessionExpired) onClearSessionExpired();
     onClose();
   };
 
@@ -299,6 +304,15 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2 animate-in fade-in">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
               <span className="leading-relaxed">{errorMsg}</span>
+            </div>
+          )}
+
+          {sessionExpired && !user && !errorMsg && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2 animate-in fade-in">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+              <span className="leading-relaxed">
+                Forrige admin-innlogging utløp fordi det er en ny dag. Logg inn på nytt for dagens økt.
+              </span>
             </div>
           )}
 
@@ -561,7 +575,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                   <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl text-[11px] text-stone-500 flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>
-                      Ny administrator eller ønsker du innlogging med eget passord uten Google-popup? Velg{' '}
+                      Admin-innloggingen gjelder ut inneværende dag (neste dag må du logge inn på nytt). Ny administrator? Velg{' '}
                       <strong className="text-stone-700">«Aktiver / Opprett»</strong> øverst.
                     </span>
                   </div>

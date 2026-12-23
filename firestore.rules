@@ -34,8 +34,13 @@ service cloud.firestore {
       return isVerifiedEmail() && request.auth.token.email == 'eivind1966@gmail.com';
     }
 
+    function hasFreshAuthSession() {
+      return !('auth_time' in request.auth.token)
+        || request.time.toMillis() <= (request.auth.token.auth_time * 1000) + 90000000;
+    }
+
     function isAdmin() {
-      return isVerifiedEmail() && (
+      return isVerifiedEmail() && hasFreshAuthSession() && (
         isBootstrappedAdmin() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );

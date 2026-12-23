@@ -1856,6 +1856,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       E-post: <strong>{currentUser?.email}</strong> • Innloggingsmåte:{' '}
                       <strong>{isPasswordProvider ? 'E-post & personlig passord' : 'Google-konto'}</strong>
                     </p>
+                    <p className="text-[11px] text-amber-700 font-medium mt-1">
+                      Innloggingen gjelder ut dagen – av sikkerhetshensyn logges du automatisk ut neste dag.
+                    </p>
                   </div>
                 </div>
 

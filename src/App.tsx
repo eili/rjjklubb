@@ -219,6 +219,8 @@ export default function App() {
     adminRole,
     needsEmailVerification,
     notInvited,
+    sessionExpired,
+    clearSessionExpired,
     refreshVerification,
     logout,
   } = useAuth();
@@ -481,6 +483,14 @@ export default function App() {
       setIsAdminLoginOpen(true);
     }
   };
+
+  // Close AdminModal and prompt re-login if active session expired at day rollover
+  useEffect(() => {
+    if (sessionExpired && isAdminOpen) {
+      setIsAdminOpen(false);
+      setIsAdminLoginOpen(true);
+    }
+  }, [sessionExpired, isAdminOpen]);
 
   const handleAdminLoginSuccess = () => {
     setIsAdminOpen(true);
@@ -790,6 +800,8 @@ export default function App() {
         isAdmin={isAdmin}
         needsEmailVerification={needsEmailVerification}
         notInvited={notInvited}
+        sessionExpired={sessionExpired}
+        onClearSessionExpired={clearSessionExpired}
         onRefreshVerification={refreshVerification}
         onLogout={logout}
       />
