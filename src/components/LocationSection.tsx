@@ -4,7 +4,6 @@ import clubLogo from '../assets/rjjk-logo.png';
 import { 
   MapPin, 
   Navigation, 
-  Train, 
   Car, 
   CheckCircle2, 
   Clock, 
@@ -113,22 +112,6 @@ export const LocationSection: React.FC<LocationSectionProps> = ({
 
           {/* Right Transport & Contact info (5 cols) */}
           <div className="lg:col-span-5 space-y-4">
-            {/* Public Transport */}
-            <div className="bg-white p-6 rounded-2xl border border-stone-200 shadow-sm space-y-3">
-              <div className="flex items-center gap-2 text-stone-900 font-bold text-sm">
-                <div className="p-2 rounded-lg bg-amber-500/10 text-amber-700">
-                  <Train className="w-4 h-4" />
-                </div>
-                <span>Kollektivtransport</span>
-              </div>
-              <p className="text-xs text-stone-600 leading-relaxed">
-                {clubConfig.dojoAddress.transitInfo}
-              </p>
-              <div className="pt-2 text-[11px] text-stone-500 border-t border-stone-100">
-                Det tar ca. 4–6 minutter å spasere fra nærmeste holdeplass.
-              </div>
-            </div>
-
             {/* Parking */}
             <div className="bg-white p-6 rounded-2xl border border-stone-200 shadow-sm space-y-3">
               <div className="flex items-center gap-2 text-stone-900 font-bold text-sm">
