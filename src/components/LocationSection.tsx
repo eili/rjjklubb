@@ -171,7 +171,7 @@ export const LocationSection: React.FC<LocationSectionProps> = ({
             Dojoens Fasiliteter & Treningsforhold
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
             <div className="space-y-1.5 p-4 rounded-xl bg-stone-50 border border-stone-100">
               <span className="text-amber-600 font-bold block text-sm">160 kvm Tatami</span>
               <p className="text-stone-600 leading-relaxed">
@@ -183,20 +183,6 @@ export const LocationSection: React.FC<LocationSectionProps> = ({
               <span className="text-amber-600 font-bold block text-sm">Garderober & Dusj</span>
               <p className="text-stone-600 leading-relaxed">
                 Separate dame- og herregarderober med låsbare skap og varme dusjer.
-              </p>
-            </div>
-
-            <div className="space-y-1.5 p-4 rounded-xl bg-stone-50 border border-stone-100">
-              <span className="text-amber-600 font-bold block text-sm">Kafékrok & Foresatte</span>
-              <p className="text-stone-600 leading-relaxed">
-                Sitteplasser med gratis kaffe og te for foreldre som venter under barnetrening.
-              </p>
-            </div>
-
-            <div className="space-y-1.5 p-4 rounded-xl bg-stone-50 border border-stone-100">
-              <span className="text-amber-600 font-bold block text-sm">Tradisjonelt Kamiza</span>
-              <p className="text-stone-600 leading-relaxed">
-                Æresvegg med kalligrafi, portrett av Soke Yamaue og stilartens symboler.
               </p>
             </div>
           </div>

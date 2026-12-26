@@ -1,18 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ClubConfig, PageTab } from '../types';
 import { 
   Phone, 
   Mail, 
   MapPin, 
-  MessageSquare, 
-  CheckCircle2, 
-  Clock, 
-  User, 
-  ShieldCheck, 
-  ChevronRight,
-  Send
+  Clock
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
 
 interface ContactSectionProps {
   clubConfig: ClubConfig;
@@ -25,31 +18,6 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   onSelectTab,
   onOpenTrial,
 }) => {
-  const [formSubmitted, setFormSubmitted] = useState(false);
-  const [contactData, setContactData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    subject: 'Generelt spørsmål',
-    message: '',
-  });
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!contactData.name || !contactData.message) return;
-
-    try {
-      confetti({
-        particleCount: 60,
-        spread: 50,
-        origin: { y: 0.7 },
-      });
-    } catch {
-      // ignore
-    }
-
-    setFormSubmitted(true);
-  };
 
   return (
     <div className="bg-stone-50 text-stone-900 min-h-screen">
@@ -70,13 +38,11 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
         </div>
       </section>
 
-      {/* Main Grid */}
+      {/* Main Contact Card */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-12">
-          
-          {/* Left: Contact Person Spotlight Card (5 cols) */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-7 shadow-sm space-y-6">
+        <div className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 shadow-sm mb-12">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+            <div className="md:col-span-7 space-y-6">
               <div>
                 <span className="text-[10px] font-mono text-amber-700 font-bold uppercase tracking-wider block">
                   Klubbleder & Kontaktperson
@@ -89,7 +55,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                 </p>
               </div>
 
-              <div className="space-y-3.5 text-xs text-stone-700">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs text-stone-700">
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-stone-50 border border-stone-100">
                   <Phone className="w-4 h-4 text-amber-600 shrink-0" />
                   <div>
@@ -102,9 +68,9 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
 
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-stone-50 border border-stone-100">
                   <Mail className="w-4 h-4 text-amber-600 shrink-0" />
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-stone-400 text-[10px] block">E-post:</span>
-                    <a href={`mailto:${clubConfig.contactPerson.email}`} className="font-bold text-stone-900 hover:text-amber-600">
+                    <a href={`mailto:${clubConfig.contactPerson.email}`} className="font-bold text-stone-900 hover:text-amber-600 break-all">
                       {clubConfig.contactPerson.email}
                     </a>
                   </div>
@@ -130,7 +96,9 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
 
+            <div className="md:col-span-5 flex flex-col justify-between gap-4 md:pt-6">
               {/* Vipps quick reference */}
               <div className="p-4 rounded-xl bg-[#ff5b24]/10 border border-[#ff5b24]/30 text-xs">
                 <span className="font-bold text-[#ff5b24] block">Vippsnummer:</span>
@@ -148,117 +116,6 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
               >
                 Meld på gratis prøvetime
               </button>
-            </div>
-          </div>
-
-          {/* Right: Message Form (7 cols) */}
-          <div className="lg:col-span-7">
-            <div className="bg-white rounded-2xl border border-stone-200 p-8 shadow-sm">
-              <h3 className="font-heading font-bold text-xl text-stone-900 mb-2">
-                Send oss en henvendelse
-              </h3>
-              <p className="text-xs text-stone-500 mb-6">
-                Fyll ut skjemaet så tar vi kontakt med deg så snart som mulig.
-              </p>
-
-              {formSubmitted ? (
-                <div className="bg-stone-50 border border-emerald-500/40 p-8 rounded-2xl text-center space-y-4">
-                  <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                    <CheckCircle2 className="w-8 h-8" />
-                  </div>
-                  <h4 className="font-heading font-bold text-lg text-stone-900">
-                    Tusen takk, {contactData.name}!
-                  </h4>
-                  <p className="text-xs text-stone-600 max-w-sm mx-auto leading-relaxed">
-                    Henvendelsen din er mottatt. Vi vil svare deg per e-post ({contactData.email || 'din e-post'}) 
-                    eller telefon så snart vi kan.
-                  </p>
-                  <button
-                    onClick={() => {
-                      setFormSubmitted(false);
-                      setContactData({ name: '', email: '', phone: '', subject: 'Generelt spørsmål', message: '' });
-                    }}
-                    className="px-4 py-2 bg-stone-900 text-white font-bold text-xs rounded-xl"
-                  >
-                    Send ny melding
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-1">Ditt navn *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ola Nordmann"
-                        value={contactData.name}
-                        onChange={(e) => setContactData({ ...contactData, name: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-1">E-postadresse *</label>
-                      <input
-                        type="email"
-                        required
-                        placeholder="ola@example.no"
-                        value={contactData.email}
-                        onChange={(e) => setContactData({ ...contactData, email: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-1">Telefonnummer</label>
-                      <input
-                        type="tel"
-                        placeholder="+47 000 00 000"
-                        value={contactData.phone}
-                        onChange={(e) => setContactData({ ...contactData, phone: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-1">Hva gjelder henvendelsen?</label>
-                      <select
-                        value={contactData.subject}
-                        onChange={(e) => setContactData({ ...contactData, subject: e.target.value })}
-                        className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        <option>Generelt spørsmål</option>
-                        <option>Prøvetime & Nybegynnerkurs</option>
-                        <option>Barn & Ungdomspartiet</option>
-                        <option>Sommerleir 2026 med Soke Yamaue</option>
-                        <option>Kontingent & Vipps-betaling</option>
-                        <option>Bedriftstrening & Selvforsvarskurs</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-700 mb-1">Din melding *</label>
-                    <textarea
-                      required
-                      rows={4}
-                      placeholder="Skriv din melding her..."
-                      value={contactData.message}
-                      onChange={(e) => setContactData({ ...contactData, message: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Send henvendelse</span>
-                  </button>
-                </form>
-              )}
             </div>
           </div>
         </div>
