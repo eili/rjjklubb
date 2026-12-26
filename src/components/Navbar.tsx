@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { PageTab, ClubConfig } from '../types';
 import clubLogo from '../assets/rjjk-logo.png';
 import { 
-  Menu, 
+  Menu,
   X, 
   Calendar, 
   MapPin, 
@@ -143,13 +143,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Action CTAs */}
           <div className="hidden md:flex items-center gap-3">
-            <button
-              onClick={() => handleNavClick('vipps')}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#ff5b24]/15 hover:bg-[#ff5b24]/25 text-[#ff5b24] border border-[#ff5b24]/30 transition-all cursor-pointer"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>Vipps</span>
-            </button>
             <button
               onClick={onOpenTrial}
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-stone-100 hover:bg-white text-stone-900 transition-all shadow-sm hover:shadow hover:scale-[1.02] cursor-pointer"
