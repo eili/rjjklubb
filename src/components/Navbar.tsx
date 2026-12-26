@@ -36,9 +36,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems: { id: PageTab; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'hjem', label: 'Velkommen', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'tradisjon', label: 'Hva er Ju Jitsu?', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'soke-yamaue', label: 'Soke Yamaue & Stilart', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'soke-yamaue', label: 'Stilart', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'treningstider', label: 'Treningstider', icon: <Calendar className="w-4 h-4" /> },
     { id: 'sommerleir', label: 'Sommerleir', icon: <Sun className="w-4 h-4" />, badge: 'Juni 2026' },
     { id: 'vipps', label: 'Vipps Betaling', icon: <QrCode className="w-4 h-4" /> },
@@ -67,16 +66,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="hidden sm:inline">Gratis uforpliktende prøvetime</span>
           </div>
           <div className="flex items-center gap-4">
-            <button
-              onClick={() => handleNavClick('vipps')}
-              className="hover:text-[#ff5b24] transition-colors flex items-center gap-1 font-mono text-xs"
-            >
-              <span className="px-1.5 py-0.5 rounded bg-[#ff5b24]/20 text-[#ff5b24] font-bold text-[10px]">
-                VIPPS
-              </span>
-              #{clubConfig.vippsNumber}
-            </button>
-            <span className="text-stone-700">|</span>
             <button
               onClick={onOpenAdmin}
               className="text-stone-400 hover:text-stone-200 transition-colors flex items-center gap-1.5 text-[11px] cursor-pointer"
